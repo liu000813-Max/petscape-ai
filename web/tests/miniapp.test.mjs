@@ -67,11 +67,17 @@ test('numeric inputs update body weight and optional feeding grams without round
   const home = page('home', { ...careApi, createCareLog: async payload => { writes.push(payload); } });
   await home.loadSummary();
   home.openWeightModal();
+  await home.saveWeight();
+  assert.equal(home.data.quantityError, '请输入本次体重');
   home.onWeightUnit({ currentTarget: { dataset: { unit: 'kg' } } });
+  assert.equal(home.data.quantityError, '');
   home.onWeightInput({ detail: { value: '0.32' } });
   await home.saveWeight();
   assert.equal(writes.length, 0);
+  assert.equal(home.data.quantityError, '最多填写一位小数');
+  assert.equal(home.data.weightInput, '0.32');
   home.onWeightInput({ detail: { value: '0.3' } });
+  assert.equal(home.data.quantityError, '');
   assert.equal(home.data.weightInput, '0.3');
   await home.saveWeight();
   assert.equal(writes[0].value, '300g');
@@ -80,6 +86,7 @@ test('numeric inputs update body weight and optional feeding grams without round
   home.onFeedingGrams({ detail: { value: '5.67' } });
   await home.saveCareRecord();
   assert.equal(writes.length, 1);
+  assert.equal(home.data.quantityError, '最多填写一位小数');
   home.onFeedingGrams({ detail: { value: '5.6' } });
   home.onCareValue({ detail: { value: '主粮' } });
   await home.saveCareRecord();
@@ -88,8 +95,11 @@ test('numeric inputs update body weight and optional feeding grams without round
 
   home.openCareModal({ currentTarget: { dataset: { kind: '喂食' } } });
   home.onFeedingGrams({ detail: { value: '0' } });
+  await home.saveCareRecord();
+  assert.equal(home.data.quantityError, '喂食克数必须大于 0');
   home.clearFeedingQuantity();
   assert.equal(home.data.feedingGrams, '');
+  assert.equal(home.data.quantityError, '');
 });
 
 test('feeding without grams keeps its text record and only explicit grams enter the chart', async () => {
@@ -136,7 +146,13 @@ test('care log input preserves the actual weight across units and saves feeding 
   await care.submit();
   assert.equal(writes[0].value, '300g');
   care.onKindChange({ detail: { value: '0' } });
+  care.onQuantityInput({ detail: { value: '5.' } });
+  await care.submit();
+  assert.equal(writes.length, 1);
+  assert.match(care.data.quantityError, /小数点后/);
+  assert.equal(care.data.amount, '5.');
   care.onQuantityInput({ detail: { value: '5.5' } });
+  assert.equal(care.data.quantityError, '');
   care.onValueInput({ detail: { value: '主粮' } });
   await care.submit();
   assert.equal(writes[1].value, '5.5g');

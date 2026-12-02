@@ -15,7 +15,7 @@
     <block wx:if="{{(editingKind || kinds[kindIndex]) === '体重' || (editingKind || kinds[kindIndex]) === '喂食'}}">
       <text class="field-label">{{(editingKind || kinds[kindIndex]) === '体重' ? '本次体重' : '本次喂食克数 · 选填'}}</text>
       <view class="care-quantity-row">
-        <view class="quantity-field">
+        <view class="quantity-field {{quantityError ? 'quantity-field-invalid' : ''}}">
           <input class="quantity-input" type="digit" value="{{amount}}" placeholder="{{preservedValue ? '保留原值' : '输入数值'}}" placeholder-class="quantity-placeholder" maxlength="16" aria-label="{{(editingKind || kinds[kindIndex]) === '体重' ? '输入体重' : '输入喂食克数'}}" disabled="{{submitting}}" bindinput="onQuantityInput" />
           <text class="quantity-suffix">{{unit}}</text>
         </view>
@@ -26,7 +26,7 @@
         <button wx:elif="{{amount || preservedValue}}" class="care-quantity-clear" bindtap="clearQuantity" disabled="{{submitting}}">清除</button>
       </view>
       <text wx:if="{{preservedValue}}" class="muted care-preserved">原值 {{preservedValue}}</text>
-      <text class="quantity-hint">最多一位小数</text>
+      <text class="quantity-hint {{quantityError ? 'quantity-error' : ''}}" aria-live="polite">{{quantityError || '最多一位小数'}}</text>
     </block>
     <block wx:if="{{(editingKind || kinds[kindIndex]) !== '体重'}}">
       <text class="field-label">{{(editingKind || kinds[kindIndex]) === '喂食' ? '食物与份数 · 选填' : '简记 · 选填'}}</text>

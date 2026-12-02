@@ -5,8 +5,8 @@ const { describeError } = require('../../utils/errors');
 const { formatDateTime } = require('../../utils/format');
 const { syncTabBar, openOfficialPosts } = require('../../utils/navigation');
 const { recentWeights, weightChange, careAmountLabel, timePositions, chartDates } = require('../../utils/weight-records');
-const { convertQuantity, quantityInGrams } = require('../../utils/quantity');
-const { careFields, weightInputError } = require('../../utils/care-records');
+const { convertQuantity } = require('../../utils/quantity');
+const { careFields } = require('../../utils/care-records');
 const { slideDistance, animatePetTrack } = require('../../utils/pet-slide');
 
 function chartSummary(records) {
@@ -77,6 +77,7 @@ Page({
     modalPetId: '',
     modalPetName: '',
     keyboardHeight: 0,
+    quantityError: '',
     weightChartMode: 'bar',
     feedingChartMode: 'bar',
     latestFeeding: null,
@@ -251,12 +252,12 @@ Page({
   },
   onWeightInput(event) {
     if (this.data.activeModal === 'weight' && !this.isWriting()) {
-      this.setData({ weightInput: event.detail.value });
+      this.setData({ weightInput: event.detail.value, quantityError: '' });
     }
   },
   onFeedingGrams(event) {
     if (this.data.activeModal === 'care' && this.data.careKind === '喂食' && !this.isWriting()) {
-      this.setData({ feedingGrams: event.detail.value });
+      this.setData({ feedingGrams: event.detail.value, quantityError: '' });
     }
   },
   onWeightUnit(event) {
@@ -267,18 +268,18 @@ Page({
       wx.showToast({ title: '切换会改变重量，请保留当前单位', icon: 'none' });
       return;
     }
-    this.setData({ weightUnit: unit, weightInput: input });
+    this.setData({ weightUnit: unit, weightInput: input, quantityError: '' });
   },
 
   async saveWeight() {
     if (this.data.activeModal !== 'weight' || this.data.weightLoading || this.isWriting() || this.data.weightUnconfirmed || this.data.weightError) return;
     const petId = this.data.modalPetId;
     if (!petId || petId !== this.data.selectedPetId) return;
-    const grams = quantityInGrams(this.data.weightInput, this.data.weightUnit);
-    if (grams === null) { wx.showToast({ title: weightInputError(this.data.weightInput, this.data.weightUnit), icon: 'none' }); return; }
+    const { value, note, error } = careFields('体重', '', '', this.data.weightInput, this.data.weightUnit);
+    if (error) { this.setData({ quantityError: error }); return; }
     this.setData({ weightSaving: true, weightNotice: '' });
     try {
-      await createCareLog({ petId, kind: '体重', value: `${grams}g`, note: null, recordedAt: new Date().toISOString() });
+      await createCareLog({ petId, kind: '体重', value, note, recordedAt: new Date().toISOString() });
       track('care.save');
       this.setData({ weightInput: '', weightNotice: '体重已保存' });
       if (this.weightDrafts) this.weightDrafts.delete(petId);
@@ -303,7 +304,7 @@ Page({
   },
 
   dismissModal() {
-    this.setData({ activeModal: '', modalPetId: '', modalPetName: '', keyboardHeight: 0 });
+    this.setData({ activeModal: '', modalPetId: '', modalPetName: '', keyboardHeight: 0, quantityError: '' });
     syncTabBar(this);
   },
 
@@ -340,7 +341,7 @@ Page({
   onCareNote(event) { if (this.data.activeModal === 'care' && !this.isWriting()) this.setData({ careNote: event.detail.value }); },
   clearFeedingQuantity() {
     if (this.data.activeModal === 'care' && this.data.careKind === '喂食' && !this.isWriting()) {
-      this.setData({ feedingGrams: '' });
+      this.setData({ feedingGrams: '', quantityError: '' });
     }
   },
 
@@ -358,8 +359,9 @@ Page({
     if (this.data.activeModal !== 'care' || this.isWriting() || this.data.weightLoading || this.data.weightError || this.data.careUnconfirmed) return;
     const { modalPetId: petId, careKind: kind, careValue, careNote, feedingGrams } = this.data;
     if (!petId || petId !== this.data.selectedPetId || !CARE_KINDS.some(item => item.kind === kind)) return;
-    const { value, note, error: validationError } = careFields(kind, careValue, careNote, feedingGrams);
-    if (validationError) { wx.showToast({ title: validationError, icon: 'none' }); return; }
+    const { value, note, error, field } = careFields(kind, careValue, careNote, feedingGrams);
+    if (field === 'amount') { this.setData({ quantityError: error }); return; }
+    if (error) { wx.showToast({ title: error, icon: 'none' }); return; }
     this.setData({ careSaving: true, careNotice: '', recordNotice: '' });
     try {
       await createCareLog({ petId, kind, value, note, recordedAt: new Date().toISOString() });

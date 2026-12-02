@@ -160,7 +160,7 @@
       <view wx:if="{{activeModal === 'weight'}}" class="modal-body">
         <view class="weight-input-label">本次体重</view>
         <view class="weight-input-row">
-          <view class="quantity-field">
+          <view class="quantity-field {{quantityError ? 'quantity-field-invalid' : ''}}">
             <input class="quantity-input" type="digit" value="{{weightInput}}" placeholder="{{weightUnit === 'kg' ? '例如 0.3' : '例如 320.5'}}" placeholder-class="quantity-placeholder" maxlength="16" aria-label="输入体重" disabled="{{weightSaving}}" bindinput="onWeightInput" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeightChange" />
             <text class="quantity-suffix">{{weightUnit}}</text>
           </view>
@@ -169,22 +169,21 @@
             <button class="unit-button {{weightUnit === 'kg' ? 'is-active' : ''}}" data-unit="kg" bindtap="onWeightUnit" disabled="{{weightSaving}}">kg</button>
           </view>
         </view>
-        <text class="quantity-hint">最多一位小数</text>
+        <text class="quantity-hint {{quantityError ? 'quantity-error' : ''}}" aria-live="polite">{{quantityError || '最多一位小数'}}</text>
         <view wx:if="{{weightNotice}}" class="weight-notice">{{weightNotice}}</view><view wx:if="{{weightError}}" class="weight-notice">{{weightError}}<view class="error-detail">{{weightDiagnostic}}</view></view>
         <button wx:if="{{weightUnconfirmed || weightError}}" class="secondary-button weight-retry" disabled="{{weightSaving || weightLoading}}" bindtap="loadWeights">刷新记录，再核对</button>
-        <button class="primary-button modal-save" loading="{{weightSaving}}" disabled="{{weightSaving || weightLoading || weightUnconfirmed || weightError}}" bindtap="saveWeight">保存体重</button>
       </view>
       <view wx:elif="{{activeModal === 'care'}}" class="modal-body">
         <view wx:if="{{careKind === '喂食'}}">
           <view class="weight-input-label">本次喂食克数 · 选填</view>
           <view class="weight-input-row">
-            <view class="quantity-field">
+            <view class="quantity-field {{quantityError ? 'quantity-field-invalid' : ''}}">
               <input class="quantity-input" type="digit" value="{{feedingGrams}}" placeholder="例如 5.5" placeholder-class="quantity-placeholder" maxlength="16" aria-label="输入喂食克数" disabled="{{careSaving}}" bindinput="onFeedingGrams" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeightChange" />
               <text class="quantity-suffix">g</text>
             </view>
             <button wx:if="{{feedingGrams}}" class="quantity-clear" bindtap="clearFeedingQuantity" disabled="{{careSaving}}">清除</button>
           </view>
-          <view class="weight-range-hint">最多一位小数。留空也可保存食物与备注。</view>
+          <text class="quantity-hint {{quantityError ? 'quantity-error' : ''}}" aria-live="polite">{{quantityError || '最多一位小数。留空也可保存食物与备注。'}}</text>
           <view class="weight-input-label">食物与份数 · 选填</view>
           <input class="care-value-input" maxlength="200" value="{{careValue}}" bindinput="onCareValue" placeholder="例如 主粮、蟋蟀 2 只" disabled="{{careSaving}}" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeightChange" />
         </view>
@@ -194,8 +193,11 @@
         <view wx:if="{{careNotice}}" class="weight-notice">{{careNotice}}</view><view wx:if="{{weightError}}" class="weight-notice">{{weightError}}<view class="error-detail">{{weightDiagnostic}}</view></view>
         <view wx:if="{{careUnconfirmed || careLatest}}" class="recent-care"><text>最近一次{{careKind}}</text><block wx:if="{{careLatest}}"><text>{{careLatest.time}} · {{careLatest.displayValue}}</text><text wx:if="{{careLatest.note}}" class="recent-care-note">{{careLatest.note}}</text></block><text wx:else>近期记录中尚未读取到本类记录。</text></view>
         <button wx:if="{{careUnconfirmed || weightError}}" class="secondary-button weight-retry" disabled="{{careSaving || weightLoading}}" bindtap="refreshCareRecords">刷新记录，再核对</button>
-        <button class="primary-button modal-save" loading="{{careSaving}}" disabled="{{careSaving || weightLoading || careUnconfirmed || weightError}}" bindtap="saveCareRecord">确认记录{{careKind}}</button>
       </view>
     </scroll-view>
+    <view class="modal-footer">
+      <button wx:if="{{activeModal === 'weight'}}" class="primary-button modal-save" loading="{{weightSaving}}" disabled="{{weightSaving || weightLoading || weightUnconfirmed || weightError}}" bindtap="saveWeight">保存体重</button>
+      <button wx:else class="primary-button modal-save" loading="{{careSaving}}" disabled="{{careSaving || weightLoading || careUnconfirmed || weightError}}" bindtap="saveCareRecord">确认记录{{careKind}}</button>
+    </view>
   </view>
 </view>

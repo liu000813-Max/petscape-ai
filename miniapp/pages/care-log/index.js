@@ -19,7 +19,7 @@ function emptyDraft() {
 
 Page({
   data: { pets: [], petIndex: 0, selectedPetId: '', kinds: ['喂食', '换水', '清洁', '体重', '生病', '观察'],
-    ...recordDraft(), logs: [], today: '', nowTime: '', composerOpen: false, editingId: '', editingKind: '', preservedValue: null,
+    ...recordDraft(), logs: [], today: '', nowTime: '', composerOpen: false, editingId: '', editingKind: '', preservedValue: null, quantityError: '',
     loading: true, submitting: false, deletingId: '', reminders: [], reminderTitle: '', reminderDate: '', reminderTime: '09:00', reminding: false, completingId: '', error: '' },
 
   onLoad(options) {
@@ -52,7 +52,7 @@ Page({
       if (previous && pets.some((pet) => pet.id === previous)) {
         this.petDrafts.set(previous, Object.fromEntries(draftFields.map((field) => [field, this.data[field]])));
       } else if (previous) this.petDrafts.delete(previous);
-      draft = this.petDrafts.get(selectedPetId) || emptyDraft();
+      draft = { ...(this.petDrafts.get(selectedPetId) || emptyDraft()), quantityError: '' };
     }
     this.setData({ pets, petIndex, selectedPetId, ...draft });
   },
@@ -98,11 +98,11 @@ Page({
   onKindChange(event) {
     const kindIndex = Number(event.detail.value);
     if (!this.isBusy() && !this.data.editingId && this.data.kinds[kindIndex] && kindIndex !== this.data.kindIndex) {
-      this.setData({ kindIndex, amount: '', unit: 'g' });
+      this.setData({ kindIndex, amount: '', unit: 'g', quantityError: '' });
     }
   },
   onQuantityInput(event) {
-    if (!this.isBusy()) this.setData({ amount: event.detail.value, preservedValue: null });
+    if (!this.isBusy()) this.setData({ amount: event.detail.value, preservedValue: null, quantityError: '' });
   },
   onWeightUnit(event) {
     const unit = event.currentTarget.dataset.unit;
@@ -112,10 +112,10 @@ Page({
       wx.showToast({ title: '切换会改变重量，请保留当前单位', icon: 'none' });
       return;
     }
-    this.setData({ unit, amount });
+    this.setData({ unit, amount, quantityError: '' });
   },
   clearQuantity() {
-    if (!this.isBusy()) this.setData({ amount: '', preservedValue: null });
+    if (!this.isBusy()) this.setData({ amount: '', preservedValue: null, quantityError: '' });
   },
   onNoteInput(event) { if (!this.isBusy()) this.setData({ note: event.detail.value }); },
   onValueInput(event) { if (!this.isBusy()) this.setData({ value: event.detail.value }); },
@@ -123,7 +123,7 @@ Page({
   recordKind() { return this.data.editingKind || this.data.kinds[this.data.kindIndex]; },
   showComposer(fields = {}) {
     const [today, nowTime] = formatDateTime(Date.now()).split(' ');
-    this.setData({ today, nowTime, composerOpen: true, ...fields });
+    this.setData({ today, nowTime, composerOpen: true, quantityError: '', ...fields });
     wx.pageScrollTo?.({ scrollTop: 0, duration: 150 });
   },
   openComposer() {
@@ -145,7 +145,7 @@ Page({
       note: log.note || '', value: log.kind === '体重' || grams !== null ? '' : log.value || '' });
   },
   resetComposer(fields = {}) {
-    this.setData({ composerOpen: false, editingId: '', editingKind: '', preservedValue: null, ...fields });
+    this.setData({ composerOpen: false, editingId: '', editingKind: '', preservedValue: null, quantityError: '', ...fields });
     this.newRecordDraft = undefined;
     this.editingRecordedAt = undefined;
   },
@@ -182,7 +182,8 @@ Page({
     }
     const recordedAt = this.recordTimestamp();
     if (!recordedAt) { wx.showToast({ title: '请选择有效的过去时间', icon: 'none' }); return; }
-    const { value, note, error } = careFields(preservedValue ? '观察' : kind, kind === '体重' ? '' : this.data.value, this.data.note, this.data.amount, this.data.unit);
+    const { value, note, error, field } = careFields(preservedValue ? '观察' : kind, kind === '体重' ? '' : this.data.value, this.data.note, this.data.amount, this.data.unit);
+    if (field === 'amount') { this.setData({ quantityError: error }); return; }
     if (error) { wx.showToast({ title: error, icon: 'none' }); return; }
     this.setData({ submitting: true });
     try {

@@ -194,8 +194,11 @@
 .modal-scroll { flex: 0 1 auto; min-height: 0; max-height: 60vh; }
 .modal-body { padding-bottom: 4rpx; }
 .modal-body .weight-input-label { margin-top: 18rpx; }
-.modal-body .primary-button, .modal-body .secondary-button { width: 100%; }
-.modal-save { margin-top: 28rpx; }
+.modal-body .secondary-button { width: 100%; }
+.modal-footer { flex-shrink: 0; padding-top: 16rpx; border-top: 1rpx solid #eee6e3; }
+.modal-footer .modal-save { width: 100%; margin: 0; }
+.keyboard-open .modal-handle { display: none; }
+.keyboard-open .modal-heading { margin-bottom: 12rpx; }
 .care-value-input, .care-note-input { width: 100%; padding: 20rpx; border: 1rpx solid #ded5d0; border-radius: 16rpx; background: #fcfaf8; font-size: 27rpx; }
 .care-value-input { height: 88rpx; }
 .care-note-input { height: 170rpx; }
