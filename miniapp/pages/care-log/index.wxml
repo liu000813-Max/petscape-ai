@@ -1,4 +1,3 @@
-<import src="../../templates/quantity-wheel.wxml" />
 <view class="page">
   <view class="title">养护记录</view>
   <view wx:if="{{loading}}" class="loading">正在读取记录</view>
@@ -16,7 +15,10 @@
     <block wx:if="{{(editingKind || kinds[kindIndex]) === '体重' || (editingKind || kinds[kindIndex]) === '喂食'}}">
       <text class="field-label">{{(editingKind || kinds[kindIndex]) === '体重' ? '本次体重' : '本次喂食克数 · 选填'}}</text>
       <view class="care-quantity-row">
-        <template is="quantity-wheel" data="{{range: ranges[unit], selection: selection, amount: amount, unit: unit, placeholder: preservedValue ? '保留原值' : '选择重量', label: '选择重量', disabled: submitting}}" />
+        <view class="quantity-field">
+          <input class="quantity-input" type="digit" value="{{amount}}" placeholder="{{preservedValue ? '保留原值' : '输入数值'}}" placeholder-class="quantity-placeholder" maxlength="16" aria-label="{{(editingKind || kinds[kindIndex]) === '体重' ? '输入体重' : '输入喂食克数'}}" disabled="{{submitting}}" bindinput="onQuantityInput" />
+          <text class="quantity-suffix">{{unit}}</text>
+        </view>
         <view wx:if="{{(editingKind || kinds[kindIndex]) === '体重'}}" class="weight-units">
           <button class="unit-button {{unit === 'g' ? 'is-active' : ''}}" data-unit="g" bindtap="onWeightUnit" disabled="{{submitting || reminding || completingId}}">g</button>
           <button class="unit-button {{unit === 'kg' ? 'is-active' : ''}}" data-unit="kg" bindtap="onWeightUnit" disabled="{{submitting || reminding || completingId}}">kg</button>
@@ -24,6 +26,7 @@
         <button wx:elif="{{amount || preservedValue}}" class="care-quantity-clear" bindtap="clearQuantity" disabled="{{submitting}}">清除</button>
       </view>
       <text wx:if="{{preservedValue}}" class="muted care-preserved">原值 {{preservedValue}}</text>
+      <text class="quantity-hint">最多一位小数</text>
     </block>
     <block wx:if="{{(editingKind || kinds[kindIndex]) !== '体重'}}">
       <text class="field-label">{{(editingKind || kinds[kindIndex]) === '喂食' ? '食物与份数 · 选填' : '简记 · 选填'}}</text>

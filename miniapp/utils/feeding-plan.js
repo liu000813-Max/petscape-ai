@@ -1,6 +1,6 @@
 const { formatDateTime } = require('./format');
 const { careAmountLabel, recentWeights, weightLabel } = require('./weight-records');
-const { quantityInGrams } = require('./quantity-picker');
+const { quantityInGrams } = require('./quantity');
 
 const DAY = 86400000;
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];

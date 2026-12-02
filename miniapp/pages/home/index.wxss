@@ -1,4 +1,4 @@
-@import "../../templates/quantity-wheel.wxss";
+@import "../../templates/quantity-input.wxss";
 
 .brand-logo {
   display: block;

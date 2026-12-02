@@ -5,8 +5,8 @@ const { describeError } = require('../../utils/errors');
 const { formatDateTime } = require('../../utils/format');
 const { syncTabBar, openOfficialPosts } = require('../../utils/navigation');
 const { recentWeights, weightChange, careAmountLabel, timePositions, chartDates } = require('../../utils/weight-records');
-const { ranges, quantityIndexes, wheelQuantity, convertQuantity, quantityInGrams } = require('../../utils/quantity-picker');
-const { careFields } = require('../../utils/care-records');
+const { convertQuantity, quantityInGrams } = require('../../utils/quantity');
+const { careFields, weightInputError } = require('../../utils/care-records');
 const { slideDistance, animatePetTrack } = require('../../utils/pet-slide');
 
 function chartSummary(records) {
@@ -73,8 +73,6 @@ Page({
     weightUnconfirmed: false,
     weightInput: '',
     weightUnit: 'g',
-    quantityRanges: ranges,
-    quantitySelection: quantityIndexes(''),
     activeModal: '',
     modalPetId: '',
     modalPetName: '',
@@ -248,39 +246,17 @@ Page({
   openWeightModal() {
     if (this.data.loading || this.data.petSliding || this.isWriting() || this.data.activeModal || !this.data.pet) return;
     this.setData({ activeModal: 'weight', modalPetId: this.data.selectedPetId, modalPetName: this.data.pet.name,
-      quantitySelection: quantityIndexes(this.data.weightInput, this.data.weightUnit),
       ...(!this.data.weightUnconfirmed && !this.data.weightError ? { weightNotice: '' } : {}) });
     syncTabBar(this, true);
   },
-  onQuantityChange(event) {
-    if (this.isWriting()) return;
-    const isWeight = this.data.activeModal === 'weight';
-    if (!isWeight && (this.data.activeModal !== 'care' || this.data.careKind !== '喂食')) return;
-    const unit = isWeight ? this.data.weightUnit : 'g';
-    const selection = event.detail.value;
-    const value = wheelQuantity(selection, unit);
-    if (value === '0') {
-      this.setData({ [isWeight ? 'weightInput' : 'feedingGrams']: '', quantitySelection: selection });
-      return;
-    }
-    if (value === null) {
-      wx.showToast({ title: '请选择有效重量', icon: 'none' });
-      this.setData({ quantitySelection: quantityIndexes(isWeight ? this.data.weightInput : this.data.feedingGrams, unit) });
-      return;
-    }
-    this.setData({ [isWeight ? 'weightInput' : 'feedingGrams']: value, quantitySelection: selection });
-  },
-  // Keep the old handlers for existing native test adapters and older page callers.
   onWeightInput(event) {
     if (this.data.activeModal === 'weight' && !this.isWriting()) {
-      const value = String(event.detail.value || '');
-      this.setData({ weightInput: value, quantitySelection: quantityIndexes(value, this.data.weightUnit) });
+      this.setData({ weightInput: event.detail.value });
     }
   },
   onFeedingGrams(event) {
     if (this.data.activeModal === 'care' && this.data.careKind === '喂食' && !this.isWriting()) {
-      const value = String(event.detail.value || '');
-      this.setData({ feedingGrams: value, quantitySelection: quantityIndexes(value) });
+      this.setData({ feedingGrams: event.detail.value });
     }
   },
   onWeightUnit(event) {
@@ -291,7 +267,7 @@ Page({
       wx.showToast({ title: '切换会改变重量，请保留当前单位', icon: 'none' });
       return;
     }
-    this.setData({ weightUnit: unit, weightInput: input, quantitySelection: quantityIndexes(input, unit) });
+    this.setData({ weightUnit: unit, weightInput: input });
   },
 
   async saveWeight() {
@@ -299,7 +275,7 @@ Page({
     const petId = this.data.modalPetId;
     if (!petId || petId !== this.data.selectedPetId) return;
     const grams = quantityInGrams(this.data.weightInput, this.data.weightUnit);
-    if (grams === null) { wx.showToast({ title: '请选择本次体重', icon: 'none' }); return; }
+    if (grams === null) { wx.showToast({ title: weightInputError(this.data.weightInput, this.data.weightUnit), icon: 'none' }); return; }
     this.setData({ weightSaving: true, weightNotice: '' });
     try {
       await createCareLog({ petId, kind: '体重', value: `${grams}g`, note: null, recordedAt: new Date().toISOString() });
@@ -356,7 +332,6 @@ Page({
     this.careModalSequence = (this.careModalSequence || 0) + 1;
     this.setData({ activeModal: 'care', modalPetId: this.data.selectedPetId, modalPetName: this.data.pet.name, careKind: kind,
       careLatest: kind === '喂食' ? this.data.latestFeeding : null,
-      quantitySelection: quantityIndexes(draft?.feedingGrams, 'g'),
       ...(draft || { careValue: '', careNote: '', feedingGrams: '', careUnconfirmed: false, careNotice: '' }) });
     syncTabBar(this, true);
   },
@@ -365,7 +340,7 @@ Page({
   onCareNote(event) { if (this.data.activeModal === 'care' && !this.isWriting()) this.setData({ careNote: event.detail.value }); },
   clearFeedingQuantity() {
     if (this.data.activeModal === 'care' && this.data.careKind === '喂食' && !this.isWriting()) {
-      this.setData({ feedingGrams: '', quantitySelection: quantityIndexes('', 'g') });
+      this.setData({ feedingGrams: '' });
     }
   },
 

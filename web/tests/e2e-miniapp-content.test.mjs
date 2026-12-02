@@ -443,7 +443,7 @@ test('native care history backdates and corrects a measurement for the selected 
     assert.equal(care.data.selectedPetId, pet.id);
     care.openComposer();
     care.onKindChange({ detail: { value: 3 } });
-    care.onQuantityChange({ detail: { value: [0, 55, 0] } });
+    care.onQuantityInput({ detail: { value: '55' } });
     care.onRecordDate({ detail: { value: '2026-10-20' } });
     care.onRecordTime({ detail: { value: '08:30' } });
     await care.submit();
@@ -452,7 +452,7 @@ test('native care history backdates and corrects a measurement for the selected 
     assert.equal(saved.displayTime, '2026-10-20 08:30');
     care.openEdit({ currentTarget: { dataset: { id: saved.id } } });
     assert.equal(care.data.amount, '55');
-    care.onQuantityChange({ detail: { value: [0, 5, 5] } });
+    care.onQuantityInput({ detail: { value: '5.5' } });
     await care.submit();
     assert.equal(care.data.logs.length, 1);
     assert.equal(care.data.logs[0].value, '5.5g');

@@ -1,5 +1,4 @@
 <page-meta page-style="{{activeModal ? 'overflow: hidden;' : ''}}" />
-<import src="../../templates/quantity-wheel.wxml" />
 <template name="daily-amount">
   <view class="compact-weight"><text class="compact-number">{{chart.latest.displayValue}}</text><text class="compact-unit">g</text></view>
   <view class="compact-change">{{chart.change ? '比上次 ' + chart.change : (kind === '体重' ? '最近一次体重' : '最近一次有克数的喂食')}}</view>
@@ -161,12 +160,16 @@
       <view wx:if="{{activeModal === 'weight'}}" class="modal-body">
         <view class="weight-input-label">本次体重</view>
         <view class="weight-input-row">
-          <template is="quantity-wheel" data="{{range: quantityRanges[weightUnit], selection: quantitySelection, amount: weightInput, unit: weightUnit, placeholder: '选择体重', label: '选择体重', disabled: weightSaving}}" />
+          <view class="quantity-field">
+            <input class="quantity-input" type="digit" value="{{weightInput}}" placeholder="{{weightUnit === 'kg' ? '例如 0.3' : '例如 320.5'}}" placeholder-class="quantity-placeholder" maxlength="16" aria-label="输入体重" disabled="{{weightSaving}}" bindinput="onWeightInput" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeightChange" />
+            <text class="quantity-suffix">{{weightUnit}}</text>
+          </view>
           <view class="weight-units">
             <button class="unit-button {{weightUnit === 'g' ? 'is-active' : ''}}" data-unit="g" bindtap="onWeightUnit" disabled="{{weightSaving}}">g</button>
             <button class="unit-button {{weightUnit === 'kg' ? 'is-active' : ''}}" data-unit="kg" bindtap="onWeightUnit" disabled="{{weightSaving}}">kg</button>
           </view>
         </view>
+        <text class="quantity-hint">最多一位小数</text>
         <view wx:if="{{weightNotice}}" class="weight-notice">{{weightNotice}}</view><view wx:if="{{weightError}}" class="weight-notice">{{weightError}}<view class="error-detail">{{weightDiagnostic}}</view></view>
         <button wx:if="{{weightUnconfirmed || weightError}}" class="secondary-button weight-retry" disabled="{{weightSaving || weightLoading}}" bindtap="loadWeights">刷新记录，再核对</button>
         <button class="primary-button modal-save" loading="{{weightSaving}}" disabled="{{weightSaving || weightLoading || weightUnconfirmed || weightError}}" bindtap="saveWeight">保存体重</button>
@@ -175,10 +178,13 @@
         <view wx:if="{{careKind === '喂食'}}">
           <view class="weight-input-label">本次喂食克数 · 选填</view>
           <view class="weight-input-row">
-            <template is="quantity-wheel" data="{{range: quantityRanges.g, selection: quantitySelection, amount: feedingGrams, unit: 'g', placeholder: '选择克数', label: '选择喂食克数', disabled: careSaving}}" />
+            <view class="quantity-field">
+              <input class="quantity-input" type="digit" value="{{feedingGrams}}" placeholder="例如 5.5" placeholder-class="quantity-placeholder" maxlength="16" aria-label="输入喂食克数" disabled="{{careSaving}}" bindinput="onFeedingGrams" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeightChange" />
+              <text class="quantity-suffix">g</text>
+            </view>
             <button wx:if="{{feedingGrams}}" class="quantity-clear" bindtap="clearFeedingQuantity" disabled="{{careSaving}}">清除</button>
           </view>
-          <view class="weight-range-hint">克数选填。留空仍会保存食物与备注，只在填入克数后计入喂食图表。</view>
+          <view class="weight-range-hint">最多一位小数。留空也可保存食物与备注。</view>
           <view class="weight-input-label">食物与份数 · 选填</view>
           <input class="care-value-input" maxlength="200" value="{{careValue}}" bindinput="onCareValue" placeholder="例如 主粮、蟋蟀 2 只" disabled="{{careSaving}}" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeightChange" />
         </view>

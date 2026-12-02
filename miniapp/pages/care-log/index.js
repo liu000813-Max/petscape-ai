@@ -2,15 +2,15 @@ const { listPets, listCareLogs, createCareLog, updateCareLog, deleteCareLog, lis
 const { formatDateTime } = require('../../utils/format');
 const { track } = require('../../utils/analytics');
 const { routePetId } = require('../../utils/pet-route');
-const { ranges, quantityIndexes, wheelQuantity, convertQuantity, quantityInGrams } = require('../../utils/quantity-picker');
+const { convertQuantity, quantityInGrams } = require('../../utils/quantity');
 const { careFields } = require('../../utils/care-records');
 const { careAmountLabel, recordedGrams } = require('../../utils/weight-records');
 const { dayNumber } = require('../../utils/feeding-plan');
 
-const recordDraftFields = ['note', 'value', 'amount', 'unit', 'selection', 'kindIndex', 'recordDate', 'recordTime'];
+const recordDraftFields = ['note', 'value', 'amount', 'unit', 'kindIndex', 'recordDate', 'recordTime'];
 const draftFields = [...recordDraftFields, 'reminderTitle', 'reminderDate', 'reminderTime'];
 function recordDraft() {
-  return { note: '', value: '', amount: '', unit: 'g', selection: quantityIndexes(''), kindIndex: 0, recordDate: '', recordTime: '' };
+  return { note: '', value: '', amount: '', unit: 'g', kindIndex: 0, recordDate: '', recordTime: '' };
 }
 function emptyDraft() {
   return { ...recordDraft(),
@@ -19,7 +19,7 @@ function emptyDraft() {
 
 Page({
   data: { pets: [], petIndex: 0, selectedPetId: '', kinds: ['喂食', '换水', '清洁', '体重', '生病', '观察'],
-    ...recordDraft(), logs: [], ranges, today: '', nowTime: '', composerOpen: false, editingId: '', editingKind: '', preservedValue: null,
+    ...recordDraft(), logs: [], today: '', nowTime: '', composerOpen: false, editingId: '', editingKind: '', preservedValue: null,
     loading: true, submitting: false, deletingId: '', reminders: [], reminderTitle: '', reminderDate: '', reminderTime: '09:00', reminding: false, completingId: '', error: '' },
 
   onLoad(options) {
@@ -98,19 +98,11 @@ Page({
   onKindChange(event) {
     const kindIndex = Number(event.detail.value);
     if (!this.isBusy() && !this.data.editingId && this.data.kinds[kindIndex] && kindIndex !== this.data.kindIndex) {
-      this.setData({ kindIndex, amount: '', unit: 'g', selection: quantityIndexes('') });
+      this.setData({ kindIndex, amount: '', unit: 'g' });
     }
   },
-  onQuantityChange(event) {
-    if (this.isBusy()) return;
-    const selection = event.detail.value;
-    const amount = wheelQuantity(selection, this.data.unit);
-    if (amount === null) {
-      this.setData({ selection: quantityIndexes(this.data.amount, this.data.unit) });
-      wx.showToast({ title: '请选择有效重量', icon: 'none' });
-      return;
-    }
-    this.setData({ amount: amount === '0' ? '' : amount, selection, preservedValue: null });
+  onQuantityInput(event) {
+    if (!this.isBusy()) this.setData({ amount: event.detail.value, preservedValue: null });
   },
   onWeightUnit(event) {
     const unit = event.currentTarget.dataset.unit;
@@ -120,10 +112,10 @@ Page({
       wx.showToast({ title: '切换会改变重量，请保留当前单位', icon: 'none' });
       return;
     }
-    this.setData({ unit, amount, selection: quantityIndexes(amount, unit) });
+    this.setData({ unit, amount });
   },
   clearQuantity() {
-    if (!this.isBusy()) this.setData({ amount: '', preservedValue: null, selection: quantityIndexes('', this.data.unit) });
+    if (!this.isBusy()) this.setData({ amount: '', preservedValue: null });
   },
   onNoteInput(event) { if (!this.isBusy()) this.setData({ note: event.detail.value }); },
   onValueInput(event) { if (!this.isBusy()) this.setData({ value: event.detail.value }); },
@@ -149,7 +141,7 @@ Page({
     const preserve = log.value && (log.kind === '体重' || grams !== null) && !amount;
     const [recordDate, recordTime] = formatDateTime(log.recordedAt).split(' ');
     this.showComposer({ editingId: log.id, editingKind: log.kind, recordDate, recordTime, amount,
-      preservedValue: preserve ? log.value : null, unit: 'g', selection: quantityIndexes(amount),
+      preservedValue: preserve ? log.value : null, unit: 'g',
       note: log.note || '', value: log.kind === '体重' || grams !== null ? '' : log.value || '' });
   },
   resetComposer(fields = {}) {
@@ -198,7 +190,7 @@ Page({
       if (editingId) await updateCareLog(editingId, fields);
       else await createCareLog({ petId: pets[petIndex].id, kind, ...fields });
       track('care.save');
-      this.resetComposer(this.newRecordDraft || { ...recordDraft(), kindIndex: this.data.kindIndex, unit: this.data.unit, selection: quantityIndexes('', this.data.unit) });
+      this.resetComposer(this.newRecordDraft || { ...recordDraft(), kindIndex: this.data.kindIndex, unit: this.data.unit });
       const entry = this.feedingPlanEntry;
       if (!editingId && kind === '喂食' && entry?.petId === pets[petIndex].id && entry.date === formatDateTime(recordedAt).slice(0, 10)) {
         this.feedingPlanEntry = null;

@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { CreatePetRequestSchema, UpdatePetRequestSchema } from '../../packages/server/src/contracts/pets.ts';
 import { AnalyticsEventSchema } from '../../packages/server/src/contracts/community-content.ts';
-import { ranges as quantityRanges, quantityIndexes, wheelQuantity } from '../../miniapp/utils/quantity-picker.js';
+import { quantityInGrams } from '../../miniapp/utils/quantity.js';
 
 const root = fileURLToPath(new URL('../../miniapp/', import.meta.url));
 const require = createRequire(path.join(root, 'app.js'));
@@ -50,45 +50,46 @@ function page(name, overrides = {}) {
 function files(directory) { return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => entry.isDirectory() ? files(path.join(directory, entry.name)) : [path.join(directory, entry.name)]); }
 test.beforeEach(resetWx);
 
-test('quantity wheels round-trip grams and kilograms within the supported weight range', () => {
-  for (const unit of ['g', 'kg']) {
-    for (const value of unit === 'g' ? ['0', '5', '5.6', '999.9', '1000', '1000.1', '999999.9', '1000000']
-      : ['0', '0.3', '1.2', '999.9', '1000']) {
-      assert.equal(wheelQuantity(quantityIndexes(value, unit), unit), String(Number(value)));
-    }
+test('typed quantities accept positive values with one decimal across the supported range', () => {
+  assert.equal(quantityInGrams('0.1', 'g'), 0.1);
+  assert.equal(quantityInGrams('.3', 'kg'), 300);
+  assert.equal(quantityInGrams('1000000', 'g'), 1000000);
+  assert.equal(quantityInGrams('1000', 'kg'), 1000000);
+  assert.equal(quantityInGrams('1000000.1', 'g'), null);
+  assert.equal(quantityInGrams('1000.1', 'kg'), null);
+  for (const value of ['', '0', '-1', '3.14', '2.']) {
+    assert.equal(quantityInGrams(value, 'g'), null);
   }
-  assert.equal(wheelQuantity([1000, 0, 1], 'g'), null);
-  assert.equal(wheelQuantity([1000, 1], 'kg'), null);
-  assert.equal(quantityRanges.g.length, 3);
-  assert.equal(quantityRanges.kg.length, 2);
-  assert.equal(quantityRanges.g[0].length, 1001);
-  assert.equal(quantityRanges.kg[0].length, 1001);
-  assert.equal(quantityRanges.g[0][1000], '1,000,');
-  assert.equal(quantityRanges.g[1][5], '005');
 });
 
-test('quantity wheel selections update body weight and optional feeding grams', async () => {
+test('numeric inputs update body weight and optional feeding grams without rounding extra decimals', async () => {
   const writes = [];
   const home = page('home', { ...careApi, createCareLog: async payload => { writes.push(payload); } });
   await home.loadSummary();
   home.openWeightModal();
   home.onWeightUnit({ currentTarget: { dataset: { unit: 'kg' } } });
-  home.onQuantityChange({ detail: { value: quantityIndexes('0.3', 'kg') } });
+  home.onWeightInput({ detail: { value: '0.32' } });
+  await home.saveWeight();
+  assert.equal(writes.length, 0);
+  home.onWeightInput({ detail: { value: '0.3' } });
   assert.equal(home.data.weightInput, '0.3');
   await home.saveWeight();
   assert.equal(writes[0].value, '300g');
 
   home.openCareModal({ currentTarget: { dataset: { kind: '喂食' } } });
-  home.onQuantityChange({ detail: { value: quantityIndexes('5.6', 'g') } });
+  home.onFeedingGrams({ detail: { value: '5.67' } });
+  await home.saveCareRecord();
+  assert.equal(writes.length, 1);
+  home.onFeedingGrams({ detail: { value: '5.6' } });
   home.onCareValue({ detail: { value: '主粮' } });
   await home.saveCareRecord();
   assert.equal(writes[1].value, '5.6g');
   assert.equal(home.data.feedingChart.history.length, 0, 'the isolated fixture intentionally reads no records');
 
   home.openCareModal({ currentTarget: { dataset: { kind: '喂食' } } });
+  home.onFeedingGrams({ detail: { value: '0' } });
   home.clearFeedingQuantity();
   assert.equal(home.data.feedingGrams, '');
-  assert.equal(wheelQuantity(home.data.quantitySelection, 'g'), '0');
 });
 
 test('feeding without grams keeps its text record and only explicit grams enter the chart', async () => {
@@ -104,7 +105,7 @@ test('feeding without grams keeps its text record and only explicit grams enter 
   assert.deepEqual(home.data.feedingChart.history, []);
 
   home.openCareModal({ currentTarget: { dataset: { kind: '喂食' } } });
-  home.onQuantityChange({ detail: { value: quantityIndexes('5.6', 'g') } });
+  home.onFeedingGrams({ detail: { value: '5.6' } });
   home.onCareValue({ detail: { value: '主粮' } });
   await home.saveCareRecord();
   assert.equal(writes[1].value, '5.6g');
@@ -117,27 +118,34 @@ test('feeding without grams keeps its text record and only explicit grams enter 
   assert.equal(home.data.feedingChart.latest.id, 'feeding-2');
 });
 
-test('care log wheel preserves the actual weight across units and saves feeding on the same format as home', async () => {
+test('care log input preserves the actual weight across units and saves feeding in the same format as home', async () => {
   const writes = [];
-  const care = page('care-log', { ...careApi, createCareLog: async payload => { writes.push(payload); } });
+  const older = { id: 'older-amount', petId: 'pet-a', kind: '喂食', value: '5.625g', recordedAt: '2026-11-16T00:00:00Z' };
+  const care = page('care-log', { ...careApi, createCareLog: async payload => { writes.push(payload); },
+    listCareLogs: async () => ({ logs: [older] }), updateCareLog: async (id, payload) => { writes.push({ id, ...payload }); } });
   await care.onShow();
   care.onKindChange({ detail: { value: '3' } });
-  care.onQuantityChange({ detail: { value: quantityIndexes('320') } });
+  care.onQuantityInput({ detail: { value: '320' } });
   care.onWeightUnit({ currentTarget: { dataset: { unit: 'kg' } } });
   assert.equal(care.data.amount, '320');
   assert.equal(care.data.unit, 'g');
-  care.onQuantityChange({ detail: { value: quantityIndexes('300') } });
+  care.onQuantityInput({ detail: { value: '300' } });
   care.onWeightUnit({ currentTarget: { dataset: { unit: 'kg' } } });
   assert.equal(care.data.amount, '0.3');
   assert.equal(care.data.unit, 'kg');
   await care.submit();
   assert.equal(writes[0].value, '300g');
   care.onKindChange({ detail: { value: '0' } });
-  care.onQuantityChange({ detail: { value: quantityIndexes('5.5') } });
+  care.onQuantityInput({ detail: { value: '5.5' } });
   care.onValueInput({ detail: { value: '主粮' } });
   await care.submit();
   assert.equal(writes[1].value, '5.5g');
   assert.equal(writes[1].note, '食物：主粮');
+  care.openEdit({ currentTarget: { dataset: { id: older.id } } });
+  assert.equal(care.data.preservedValue, older.value);
+  care.onNoteInput({ detail: { value: '只改备注' } });
+  await care.submit();
+  assert.deepEqual(writes[2], { id: older.id, value: older.value, recordedAt: older.recordedAt, note: '只改备注' });
 });
 
 test('first guide leads a confirmed empty account to build a profile while review and skip return home', async () => {

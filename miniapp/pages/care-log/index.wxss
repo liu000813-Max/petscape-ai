@@ -1,4 +1,4 @@
-@import "../../templates/quantity-wheel.wxss";
+@import "../../templates/quantity-input.wxss";
 
 .form-card { display: flex; flex-direction: column; }
 .field-label { margin-top: 22rpx; color: rgba(0,0,0,.55); font-size: 24rpx; }
