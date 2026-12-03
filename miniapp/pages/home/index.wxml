@@ -1,23 +1,28 @@
 <page-meta page-style="{{activeModal ? 'overflow: hidden;' : ''}}" />
 <template name="daily-amount">
-  <view class="compact-weight"><text class="compact-number">{{chart.latest.displayValue}}</text><text class="compact-unit">g</text></view>
-  <view class="compact-change">{{chart.change ? '比上次 ' + chart.change : (kind === '体重' ? '最近一次体重' : '最近一次有克数的喂食')}}</view>
-  <view class="chart-tabs">
-    <button class="chart-tab {{mode === 'bar' ? 'active' : ''}}" data-kind="{{kind}}" data-mode="bar" bindtap="setChartMode" aria-pressed="{{mode === 'bar'}}">柱状</button>
-    <button class="chart-tab {{mode === 'line' ? 'active' : ''}}" data-kind="{{kind}}" data-mode="line" bindtap="setChartMode" aria-pressed="{{mode === 'line'}}">折线</button>
+  <view class="compact-weight">
+    <text class="compact-number {{!chart.latest ? 'amount-missing' : ''}}">{{chart.latest ? chart.latest.displayValue : '—'}}</text>
+    <text wx:if="{{chart.latest}}" class="compact-unit">g</text>
   </view>
-  <view wx:if="{{mode === 'bar'}}" class="compact-bar-chart" aria-label="最近{{chart.count}}次{{kind}}柱状图，单位克">
-    <view wx:for="{{chart.history}}" wx:key="id" class="compact-bar-track"><view class="compact-bar {{item.isLatest ? 'latest' : ''}}" style="height:{{item.height}}%;"></view></view>
-  </view>
-  <view wx:else class="compact-line-chart" aria-label="最近{{chart.count}}次{{kind}}折线图，单位克">
-    <view wx:for="{{chart.segments}}" wx:key="id" class="chart-line-segment" style="left:{{item.x}}rpx;top:{{item.y}}rpx;width:{{item.length}}rpx;transform:rotate({{item.angle}}deg);"></view>
-    <view wx:for="{{chart.points}}" wx:key="id" class="chart-line-point" style="left:{{item.x}}rpx;top:{{item.y}}rpx;"></view>
-  </view>
-  <view class="compact-chart-dates {{chart.dates.middle ? 'single' : ''}}">
-    <text wx:if="{{chart.dates.middle}}">{{chart.dates.middle}}</text>
-    <block wx:else><text>{{chart.dates.first}}</text><text>{{chart.dates.last}}</text></block>
-  </view>
-  <text class="daily-time">{{kind === '喂食' ? '有克数 · ' : ''}}{{chart.latest.time}}</text>
+  <view class="compact-change">{{chart.latest ? (chart.change ? '比上次 ' + chart.change : label) : status}}</view>
+  <block wx:if="{{chart.latest}}">
+    <view class="chart-tabs">
+      <button class="chart-tab {{mode === 'bar' ? 'active' : ''}}" data-kind="{{kind}}" data-mode="bar" bindtap="setChartMode" aria-pressed="{{mode === 'bar'}}">柱状</button>
+      <button class="chart-tab {{mode === 'line' ? 'active' : ''}}" data-kind="{{kind}}" data-mode="line" bindtap="setChartMode" aria-pressed="{{mode === 'line'}}">折线</button>
+    </view>
+    <view wx:if="{{mode === 'bar'}}" class="compact-plot compact-bar-chart" aria-label="最近{{chart.count}}次{{kind}}柱状图，单位克">
+      <view wx:for="{{chart.history}}" wx:key="id" class="compact-bar-track"><view class="compact-bar {{item.isLatest ? 'latest' : ''}}" style="height:{{item.height * 0.86}}%;"></view></view>
+    </view>
+    <view wx:else class="compact-plot compact-line-chart" aria-label="最近{{chart.count}}次{{kind}}折线图，单位克">
+      <view wx:for="{{chart.segments}}" wx:key="id" class="chart-line-segment" style="left:{{item.x}}rpx;top:{{item.y}}rpx;width:{{item.length}}rpx;transform:rotate({{item.angle}}deg);"></view>
+      <view wx:for="{{chart.points}}" wx:key="id" class="chart-line-point" style="left:{{item.x}}rpx;top:{{item.y}}rpx;"></view>
+    </view>
+    <view class="compact-chart-dates {{chart.dates.middle ? 'single' : ''}}">
+      <text wx:if="{{chart.dates.middle}}">{{chart.dates.middle}}</text>
+      <block wx:else><text>{{chart.dates.first}}</text><text>{{chart.dates.last}}</text></block>
+    </view>
+    <text class="daily-time">{{chart.latest.time}}</text>
+  </block>
 </template>
 <view wx:if="{{brandLaunching}}" class="brand-launch" role="status" aria-label="正在打开 PETSCAPE 宠境">
   <image class="brand-launch-logo" src="/assets/petscape-logo.png" mode="widthFix" />
@@ -92,27 +97,22 @@
       <view class="daily-card weight-card card">
         <view class="daily-card-heading"><text>体重记录</text></view>
         <button class="daily-add" disabled="{{loading || petSliding || weightSaving || careSaving}}" bindtap="openWeightModal" hover-class="daily-add-pressed" hover-start-time="20" hover-stay-time="80">＋ 记体重</button>
-        <view wx:if="{{weightLoading && !weightChart.latest}}" class="daily-empty">正在读取</view>
-        <view wx:elif="{{weightError}}" class="daily-empty">暂未加载</view>
-        <template wx:elif="{{weightChart.latest}}" is="daily-amount" data="{{chart: weightChart, mode: weightChartMode, kind: '体重'}}" />
-        <view wx:else class="daily-empty"><view class="weight-empty-mark">g</view><text>近期暂无可显示的体重</text></view>
+        <template is="daily-amount" data="{{chart: weightChart, mode: weightChartMode, kind: '体重', label: '最近一次体重', status: weightError ? '暂未加载' : weightLoading ? '正在读取' : '近期暂无体重'}}" />
       </view>
       <view class="daily-card feeding-card card">
         <view class="daily-card-heading"><text>喂食记录</text></view>
         <button class="daily-add" data-kind="喂食" disabled="{{loading || petSliding || weightSaving || careSaving}}" bindtap="openCareModal" hover-class="daily-add-pressed" hover-start-time="20" hover-stay-time="80">＋ 记喂食</button>
-        <view wx:if="{{weightLoading && !feedingChart.latest && !latestFeeding}}" class="daily-empty">正在读取</view>
-        <view wx:elif="{{weightError}}" class="daily-empty">暂未加载</view>
-        <block wx:else>
-          <view wx:if="{{latestFeeding && latestFeeding.id !== feedingChart.latest.id}}" class="latest-feeding">
-            <text class="latest-feeding-label">最近一次喂食</text>
-            <text class="feeding-legacy-summary">{{latestFeeding.value || latestFeeding.note || latestFeeding.displayValue}}</text>
-            <text class="daily-time">{{latestFeeding.time}} · 未单独记录克数</text>
-          </view>
-          <template wx:if="{{feedingChart.latest}}" is="daily-amount" data="{{chart: feedingChart, mode: feedingChartMode, kind: '喂食'}}" />
-          <view wx:elif="{{!latestFeeding}}" class="daily-empty">近期暂无喂食记录</view>
-        </block>
-        <button class="feeding-plan-link" bindtap="openFeedingPlan" disabled="{{loading || petSliding || weightSaving || careSaving}}">喂食计划 →</button>
+        <template is="daily-amount" data="{{chart: feedingChart, mode: feedingChartMode, kind: '喂食', label: '最近有克数的喂食', status: weightError ? '暂未加载' : weightLoading ? '正在读取' : latestFeeding ? '近期未记克数' : '近期暂无喂食'}}" />
       </view>
+    </view>
+    <view class="daily-tools">
+      <text wx:if="{{weightChart.latest || feedingChart.latest}}" class="weight-footnote">从最近 100 条养护中，各取最多 7 条有克数的记录</text>
+      <button class="feeding-plan-link" bindtap="openFeedingPlan" disabled="{{loading || petSliding || weightSaving || careSaving}}">喂食计划 →</button>
+    </view>
+    <view wx:if="{{latestFeeding && (!feedingChart.latest || latestFeeding.id !== feedingChart.latest.id)}}" class="latest-feeding">
+      <text class="latest-feeding-label">最近一次喂食 · 未记录克数</text>
+      <text class="feeding-legacy-summary">{{latestFeeding.value || latestFeeding.note || latestFeeding.displayValue}}</text>
+      <text class="feeding-legacy-time">{{latestFeeding.time}}</text>
     </view>
     <view wx:if="{{weightError}}" class="records-error"><text>{{weightError}}</text><text class="error-detail">{{weightDiagnostic}}</text><button class="secondary-button" disabled="{{loading || petSliding || weightSaving || careSaving}}" bindtap="loadWeights">重试读取记录</button></view>
     <view wx:if="{{weightNotice && !activeModal}}" class="weight-notice record-feedback">
@@ -121,7 +121,6 @@
     <view wx:if="{{recordNotice && !activeModal}}" class="weight-notice record-feedback">
       <view class="record-check" aria-hidden="true"></view><text>{{recordNotice}}</text>
     </view>
-    <view class="weight-footnote">从最近 100 条养护记录中，分别展示最多 7 次有明确重量的记录。</view>
     <view class="care-puzzle">
       <button wx:for="{{careKinds}}" wx:key="kind" class="care-tile" data-kind="{{item.kind}}" bindtap="openCareModal" disabled="{{loading || petSliding || weightSaving || careSaving}}" hover-class="care-tile-pressed" hover-start-time="20" hover-stay-time="80">
         <view class="care-mark"><image class="care-icon" src="/assets/care-{{item.icon}}.png" mode="aspectFit" aria-hidden="true" /></view>
