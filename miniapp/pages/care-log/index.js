@@ -3,12 +3,11 @@ const { formatDateTime } = require('../../utils/format');
 const { track } = require('../../utils/analytics');
 const { routePetId } = require('../../utils/pet-route');
 const { convertQuantity, quantityInGrams } = require('../../utils/quantity');
-const { careFields } = require('../../utils/care-records');
+const { careFields, careRecordedAt, careSaveStatus, CARE_HISTORY_LIMIT } = require('../../utils/care-records');
 const { careAmountLabel, recordedGrams } = require('../../utils/weight-records');
 const { dayNumber } = require('../../utils/feeding-plan');
 
 const QUICK_KINDS = { weight: '体重', feeding: '喂食' };
-const CARE_LIMIT = 100;
 const recordDraftFields = ['note', 'value', 'amount', 'unit', 'kindIndex', 'recordDate', 'recordTime'];
 const draftFields = [...recordDraftFields, 'reminderTitle', 'reminderDate', 'reminderTime'];
 function recordDraft() {
@@ -77,8 +76,8 @@ Page({
       const petIndex = Math.max(0, selectedIndex);
       this.selectPet(pets, petIndex);
       const [logsResult, remindersResult] = pets.length ? await Promise.all([
-        listCareLogs({ petId: pets[petIndex].id, limit: CARE_LIMIT }),
-        listCareReminders({ petId: pets[petIndex].id, limit: CARE_LIMIT }),
+        listCareLogs({ petId: pets[petIndex].id, limit: CARE_HISTORY_LIMIT }),
+        listCareReminders({ petId: pets[petIndex].id, limit: 100 }),
       ]) : [{ logs: [] }, { reminders: [] }];
       if (sequence !== this.loadSequence) return;
       const logs = (logsResult.logs || []).map(item => ({ ...item, displayValue: careAmountLabel(item), displayTime: formatDateTime(item.recordedAt) }));
@@ -195,11 +194,9 @@ Page({
   },
   recordTimestamp() {
     const { recordDate, recordTime } = this.data;
-    if (!recordDate && !recordTime) return new Date().toISOString();
-    const local = recordDate + ' ' + recordTime;
-    const stamp = new Date(recordDate + 'T' + recordTime + ':00');
-    if (formatDateTime(stamp) !== local || stamp.getTime() > Date.now()) return null;
-    return this.editingRecordedAt && formatDateTime(this.editingRecordedAt) === local ? this.editingRecordedAt : stamp.toISOString();
+    const recordedAt = careRecordedAt(recordDate, recordTime);
+    if (recordedAt && this.editingRecordedAt && formatDateTime(this.editingRecordedAt) === recordDate + ' ' + recordTime) return this.editingRecordedAt;
+    return recordedAt;
   },
 
   async submit() {
@@ -270,25 +267,18 @@ Page({
   async reconcileCareSave(retry) {
     const attempt = this.pendingSave;
     if (!attempt || this.isBusy() || attempt.petId !== this.data.selectedPetId) return;
-    const { petId, kind, editingId, fields, previousIds } = attempt;
-    const timestamp = Date.parse(fields.recordedAt);
     this.setData({ checkingSave: true, saveCheck: 'pending' });
     try {
       let logs;
       try {
-        ({ logs } = await listCareLogs({ petId, limit: CARE_LIMIT }));
+        ({ logs } = await listCareLogs({ petId: attempt.petId, limit: CARE_HISTORY_LIMIT }));
         if (!Array.isArray(logs)) throw new Error('Invalid care history');
       }
       catch (_) { this.setData({ saveCheck: 'failed' }); return; }
-      const matches = logs.filter(log => log.petId === petId && log.kind === kind
-        && (editingId ? log.id === editingId : !previousIds.has(log.id))
-        && Date.parse(log.recordedAt) === timestamp
-        && (log.note ?? null) === fields.note && (log.value ?? null) === fields.value);
-      if (matches.length === 1) { await this.finishCareSave(attempt); return; }
-      const inRange = logs.length < CARE_LIMIT || timestamp > Math.min(...logs.map(log => Date.parse(log.recordedAt)));
-      if (matches.length > 1 || !inRange) { this.setData({ saveCheck: 'limited' }); return; }
-      if (retry) await this.writeCareRecord(attempt);
-      else this.setData({ saveCheck: 'missing' });
+      const status = careSaveStatus(logs, attempt);
+      if (status === 'saved') await this.finishCareSave(attempt);
+      else if (status === 'missing' && retry) await this.writeCareRecord(attempt);
+      else this.setData({ saveCheck: status });
     } finally { this.setData({ checkingSave: false }); }
   },
 

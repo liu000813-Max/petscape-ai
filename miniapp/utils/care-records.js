@@ -1,4 +1,24 @@
 const { quantityInGrams } = require('./quantity');
+const { formatDateTime } = require('./format');
+
+const CARE_HISTORY_LIMIT = 100;
+
+function careRecordedAt(date, time, now = Date.now()) {
+  if (!date && !time) return new Date(now).toISOString();
+  const stamp = new Date(`${date}T${time}:00`);
+  return formatDateTime(stamp) === `${date} ${time}` && stamp.getTime() <= now ? stamp.toISOString() : null;
+}
+
+function careSaveStatus(logs, { petId, kind, editingId, fields, previousIds }) {
+  const timestamp = Date.parse(fields.recordedAt);
+  const matches = logs.filter(log => log.petId === petId && log.kind === kind
+    && (editingId ? log.id === editingId : !previousIds.has(log.id))
+    && Date.parse(log.recordedAt) === timestamp
+    && (log.note ?? null) === fields.note && (log.value ?? null) === fields.value);
+  if (matches.length === 1) return 'saved';
+  const inRange = logs.length < CARE_HISTORY_LIMIT || timestamp > Math.min(...logs.map(log => Date.parse(log.recordedAt)));
+  return matches.length > 1 || !inRange ? 'limited' : 'missing';
+}
 
 function careFields(kind, value, note, amount = '', unit = 'g') {
   value = value.trim();
@@ -25,4 +45,4 @@ function quantityInputError(amount, unit, kind) {
   return `${label}不能超过 ${limit}`;
 }
 
-module.exports = { careFields };
+module.exports = { careFields, careRecordedAt, careSaveStatus, CARE_HISTORY_LIMIT };

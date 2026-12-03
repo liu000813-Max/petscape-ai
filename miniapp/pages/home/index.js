@@ -6,7 +6,7 @@ const { formatDateTime } = require('../../utils/format');
 const { syncTabBar, openOfficialPosts } = require('../../utils/navigation');
 const { recentWeights, weightChange, careAmountLabel, timePositions, chartDates } = require('../../utils/weight-records');
 const { convertQuantity } = require('../../utils/quantity');
-const { careFields } = require('../../utils/care-records');
+const { careFields, careRecordedAt, careSaveStatus, CARE_HISTORY_LIMIT } = require('../../utils/care-records');
 const { slideDistance, animatePetTrack } = require('../../utils/pet-slide');
 
 function chartSummary(records) {
@@ -24,7 +24,7 @@ function chartSummary(records) {
 }
 
 const EMPTY_CHART = chartSummary([]);
-const EMPTY_DAILY_RECORDS = { weightChart: EMPTY_CHART, feedingChart: EMPTY_CHART, latestFeeding: null, careLatest: null };
+const EMPTY_DAILY_RECORDS = { weightChart: EMPTY_CHART, feedingChart: EMPTY_CHART, latestFeeding: null, feedingText: '', careLatest: null };
 
 const CARE_KINDS = [
   { kind: '喂食', icon: 'feeding', hint: '记录进食与食量' },
@@ -36,7 +36,9 @@ const CARE_KINDS = [
 function latestCareRecord(logs, petId, kind) {
   const [log] = logs.filter((item) => item.petId === petId && item.kind === kind && Number.isFinite(Date.parse(item.recordedAt)))
     .sort((a, b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt) || String(b.id).localeCompare(String(a.id)));
-  return log ? { ...log, time: formatDateTime(log.recordedAt), displayValue: careAmountLabel(log) || `已记录${kind}` } : null;
+  if (!log) return null;
+  const food = kind === '喂食' ? /^食物：([^\r\n]+)/.exec(log.note || '')?.[1] || '' : '';
+  return { ...log, food, time: formatDateTime(log.recordedAt), displayValue: careAmountLabel(log) || `已记录${kind}` };
 }
 
 function presentPet(pet) {
@@ -70,7 +72,6 @@ Page({
     weightError: '',
     weightDiagnostic: '',
     weightNotice: '',
-    weightUnconfirmed: false,
     weightInput: '',
     weightUnit: 'g',
     activeModal: '',
@@ -78,9 +79,16 @@ Page({
     modalPetName: '',
     keyboardHeight: 0,
     quantityError: '',
+    recordDate: '',
+    recordTime: '',
+    recordToday: '',
+    timeError: '',
+    saveCheck: '',
+    checkingSave: false,
     weightChartMode: 'bar',
     feedingChartMode: 'bar',
     latestFeeding: null,
+    feedingText: '',
     careKinds: CARE_KINDS,
     careKind: '',
     careValue: '',
@@ -88,7 +96,6 @@ Page({
     careNote: '',
     careSaving: false,
     careNotice: '',
-    careUnconfirmed: false,
     careLatest: null,
     recordNotice: '',
     dueReminder: null,
@@ -153,7 +160,7 @@ Page({
       this.setData({
         pet, pets, petCount: pets.length, selectedPetId: pet ? pet.id : '', petIndex: pet ? pets.findIndex((item) => item.id === pet.id) : 0, loading: false,
         ...(!sameVisiblePet ? { ...EMPTY_DAILY_RECORDS, weightLoading: false, weightError: '', weightDiagnostic: '' } : {}),
-        ...(switched ? { weightInput: '', weightUnit: 'g', weightNotice: '', weightUnconfirmed: false, recordNotice: '' } : {}),
+        ...(switched ? { weightInput: '', weightUnit: 'g', weightNotice: '', recordNotice: '' } : {}),
       });
       if (pet) await Promise.all([this.loadWeights({ keepVisible: sameVisiblePet }), this.loadDueReminder(pet.id)]);
     } catch (error) {
@@ -173,11 +180,11 @@ Page({
     if (!this.weightDrafts) this.weightDrafts = new Map();
     this.weightDrafts.set(this.data.selectedPetId, {
       weightInput: this.data.weightInput, weightUnit: this.data.weightUnit,
-      weightNotice: this.data.weightNotice, weightUnconfirmed: this.data.weightUnconfirmed,
+      weightNotice: this.data.weightNotice,
     });
     this.setData({ pet, selectedPetId: pet.id, recordNotice: '', dueReminder: null, petSlideTransform: '', petSliding: false,
       petIndex: this.data.pets.findIndex((item) => item.id === pet.id), ...(this.weightDrafts.get(pet.id) || {
-      weightInput: '', weightUnit: 'g', weightNotice: '', weightUnconfirmed: false,
+      weightInput: '', weightUnit: 'g', weightNotice: '',
     }) });
     await Promise.all([this.loadWeights(), this.loadDueReminder(pet.id)]);
   },
@@ -244,14 +251,17 @@ Page({
     const sequence = (this.weightSequence || 0) + 1; this.weightSequence = sequence;
     this.setData({ weightLoading: true, weightError: '', weightDiagnostic: '', ...(keepVisible ? {} : EMPTY_DAILY_RECORDS) });
     try {
-      const result = await listCareLogs({ petId, limit: 100 });
+      const { logs } = await listCareLogs({ petId, limit: CARE_HISTORY_LIMIT });
       if (sequence !== this.weightSequence || petId !== this.data.selectedPetId) return false;
-      const logs = result.logs || [];
+      if (!Array.isArray(logs)) throw new Error('Invalid care history');
+      this.careHistory = logs;
       const latestFeeding = latestCareRecord(logs, petId, '喂食');
-      this.setData({ weightChart: chartSummary(recentWeights(logs, petId)), feedingChart: chartSummary(recentWeights(logs, petId, '喂食')),
+      const feedingChart = chartSummary(recentWeights(logs, petId, '喂食'));
+      const feedingText = latestFeeding && latestFeeding.id !== feedingChart.latest?.id
+        ? latestFeeding.value || latestFeeding.note || latestFeeding.displayValue : '';
+      this.setData({ weightChart: chartSummary(recentWeights(logs, petId)), feedingChart, feedingText,
         latestFeeding, careLatest: this.data.careKind === '喂食' ? latestFeeding : latestCareRecord(logs, petId, this.data.careKind),
-        weightLoading: false, weightUnconfirmed: false,
-        ...(this.data.weightUnconfirmed ? { weightNotice: '记录已刷新，请核对后再保存。' } : {}) });
+        weightLoading: false });
       return true;
     } catch (error) {
       if (sequence !== this.weightSequence || petId !== this.data.selectedPetId) return false;
@@ -264,22 +274,22 @@ Page({
   openWeightModal() {
     if (this.data.loading || this.data.petSliding || this.isWriting() || this.data.activeModal || !this.data.pet) return;
     this.setData({ activeModal: 'weight', modalPetId: this.data.selectedPetId, modalPetName: this.data.pet.name,
-      ...(!this.data.weightUnconfirmed && !this.data.weightError ? { weightNotice: '' } : {}) });
+      weightNotice: '', ...this.modalDraftState('体重') });
     syncTabBar(this, true);
   },
   onWeightInput(event) {
-    if (this.data.activeModal === 'weight' && !this.isWriting()) {
+    if (this.data.activeModal === 'weight' && this.canEditRecord()) {
       this.setData({ weightInput: event.detail.value, quantityError: '' });
     }
   },
   onFeedingGrams(event) {
-    if (this.data.activeModal === 'care' && this.data.careKind === '喂食' && !this.isWriting()) {
+    if (this.data.activeModal === 'care' && this.data.careKind === '喂食' && this.canEditRecord()) {
       this.setData({ feedingGrams: event.detail.value, quantityError: '' });
     }
   },
   onWeightUnit(event) {
     const unit = event.currentTarget.dataset.unit;
-    if (this.data.activeModal !== 'weight' || this.isWriting() || unit === this.data.weightUnit || (unit !== 'g' && unit !== 'kg')) return;
+    if (this.data.activeModal !== 'weight' || !this.canEditRecord() || unit === this.data.weightUnit || (unit !== 'g' && unit !== 'kg')) return;
     const input = convertQuantity(this.data.weightInput, this.data.weightUnit, unit);
     if (input === null) {
       wx.showToast({ title: '切换会改变重量，请保留当前单位', icon: 'none' });
@@ -288,30 +298,12 @@ Page({
     this.setData({ weightUnit: unit, weightInput: input, quantityError: '' });
   },
 
-  async saveWeight() {
-    if (this.data.activeModal !== 'weight' || this.data.weightLoading || this.isWriting() || this.data.weightUnconfirmed || this.data.weightError) return;
-    const petId = this.data.modalPetId;
-    if (!petId || petId !== this.data.selectedPetId) return;
-    const { value, note, error } = careFields('体重', '', '', this.data.weightInput, this.data.weightUnit);
-    if (error) { this.setData({ quantityError: error }); return; }
-    this.setData({ weightSaving: true, weightNotice: '' });
-    try {
-      await createCareLog({ petId, kind: '体重', value, note, recordedAt: new Date().toISOString() });
-      track('care.save');
-      this.setData({ weightInput: '', weightNotice: '体重已保存' });
-      if (this.weightDrafts) this.weightDrafts.delete(petId);
-      const refreshed = await this.loadWeights();
-      if (!refreshed) this.setData({ weightNotice: '体重已保存，列表暂未刷新，请重试读取。' });
-      this.dismissModal();
-      wx.showToast({ title: '体重已保存', icon: 'success' });
-    } catch (error) {
-      const diagnostic = describeError(error);
-      this.setData({ weightUnconfirmed: true, weightNotice: `保存结果未确认：${diagnostic.loadErrorTitle}。请先刷新记录，核对后再保存。` });
-      wx.showToast({ title: '保存未确认，请先刷新记录', icon: 'none' });
-    } finally { this.setData({ weightSaving: false }); }
+  saveWeight() {
+    if (this.data.activeModal === 'weight') return this.submitHomeRecord();
   },
 
-  isWriting() { return this.data.weightSaving || this.data.careSaving; },
+  isWriting() { return this.data.weightSaving || this.data.careSaving || this.data.checkingSave; },
+  canEditRecord() { return Boolean(this.data.activeModal) && !this.data.saveCheck && !this.isWriting(); },
   stopTouch() {},
 
   onKeyboardHeightChange({ detail }) {
@@ -321,7 +313,7 @@ Page({
   },
 
   dismissModal() {
-    this.setData({ activeModal: '', modalPetId: '', modalPetName: '', keyboardHeight: 0, quantityError: '' });
+    this.setData({ activeModal: '', modalPetId: '', modalPetName: '', keyboardHeight: 0, quantityError: '', timeError: '', saveCheck: '' });
     syncTabBar(this);
   },
 
@@ -332,11 +324,17 @@ Page({
 
   closeModal() {
     if (this.isWriting()) return;
+    const { activeModal, modalPetId, careKind, recordDate, recordTime } = this.data;
+    if (!activeModal) return;
+    const key = `${modalPetId}:${activeModal === 'weight' ? '体重' : careKind}`;
+    if (recordDate) {
+      if (!this.recordTimeDrafts) this.recordTimeDrafts = new Map();
+      this.recordTimeDrafts.set(key, { recordDate, recordTime });
+    } else this.recordTimeDrafts?.delete(key);
     if (this.data.activeModal === 'care') {
       if (!this.careDrafts) this.careDrafts = new Map();
-      this.careDrafts.set(`${this.data.modalPetId}:${this.data.careKind}`, {
+      this.careDrafts.set(key, {
         careValue: this.data.careValue, careNote: this.data.careNote, feedingGrams: this.data.feedingGrams,
-        careUnconfirmed: this.data.careUnconfirmed, careNotice: this.data.careNotice,
       });
     }
     this.dismissModal();
@@ -347,51 +345,129 @@ Page({
     const kind = event.currentTarget.dataset.kind;
     if (!CARE_KINDS.some(item => item.kind === kind)) return;
     const draft = this.careDrafts && this.careDrafts.get(`${this.data.selectedPetId}:${kind}`);
-    this.careModalSequence = (this.careModalSequence || 0) + 1;
     this.setData({ activeModal: 'care', modalPetId: this.data.selectedPetId, modalPetName: this.data.pet.name, careKind: kind,
       careLatest: kind === '喂食' ? this.data.latestFeeding : null,
-      ...(draft || { careValue: '', careNote: '', feedingGrams: '', careUnconfirmed: false, careNotice: '' }) });
+      ...this.modalDraftState(kind), ...(draft || { careValue: '', careNote: '', feedingGrams: '' }) });
     syncTabBar(this, true);
   },
 
-  onCareValue(event) { if (this.data.activeModal === 'care' && !this.isWriting()) this.setData({ careValue: event.detail.value }); },
-  onCareNote(event) { if (this.data.activeModal === 'care' && !this.isWriting()) this.setData({ careNote: event.detail.value }); },
+  onCareValue(event) { if (this.data.activeModal === 'care' && this.canEditRecord()) this.setData({ careValue: event.detail.value }); },
+  onCareNote(event) { if (this.data.activeModal === 'care' && this.canEditRecord()) this.setData({ careNote: event.detail.value }); },
   clearFeedingQuantity() {
-    if (this.data.activeModal === 'care' && this.data.careKind === '喂食' && !this.isWriting()) {
+    if (this.data.activeModal === 'care' && this.data.careKind === '喂食' && this.canEditRecord()) {
       this.setData({ feedingGrams: '', quantityError: '' });
     }
   },
 
-  async refreshCareRecords() {
-    if (this.data.activeModal !== 'care' || this.isWriting() || this.data.weightLoading) return;
-    const sequence = this.careModalSequence;
-    // The list can still be useful to the home page after close, but only the
-    // modal that initiated the refresh can unlock its uncertain submit.
-    if (await this.loadWeights() && this.data.activeModal === 'care' && this.careModalSequence === sequence) {
-      this.setData({ careUnconfirmed: false, careNotice: '记录已刷新，请核对最近一次记录后再保存。' });
-    }
+  modalDraftState(kind) {
+    const key = `${this.data.selectedPetId}:${kind}`;
+    return { recordDate: '', recordTime: '', recordToday: formatDateTime(Date.now()).slice(0, 10), timeError: '', careNotice: '',
+      saveCheck: this.pendingCareSaves?.has(key) ? 'pending' : '', ...this.recordTimeDrafts?.get(key) };
   },
 
-  async saveCareRecord() {
-    if (this.data.activeModal !== 'care' || this.isWriting() || this.data.weightLoading || this.data.weightError || this.data.careUnconfirmed) return;
-    const { modalPetId: petId, careKind: kind, careValue, careNote, feedingGrams } = this.data;
-    if (!petId || petId !== this.data.selectedPetId || !CARE_KINDS.some(item => item.kind === kind)) return;
-    const { value, note, error, field } = careFields(kind, careValue, careNote, feedingGrams);
+  toggleRecordTime() {
+    if (!this.canEditRecord()) return;
+    const [today, time] = formatDateTime(Date.now()).split(' ');
+    const reset = Boolean(this.data.recordDate);
+    this.setData({ recordToday: today, recordDate: reset ? '' : today, recordTime: reset ? '' : time, timeError: '' });
+  },
+
+  onHomeRecordDate(event) {
+    if (this.canEditRecord() && this.data.recordDate) this.setData({ recordDate: event.detail.value, timeError: '' });
+  },
+
+  onHomeRecordTime(event) {
+    if (this.canEditRecord() && this.data.recordDate) this.setData({ recordTime: event.detail.value, timeError: '' });
+  },
+
+  saveCareRecord() {
+    if (this.data.activeModal === 'care') return this.submitHomeRecord();
+  },
+
+  submitHomeRecord() {
+    if (!this.canEditRecord() || this.data.weightLoading || this.data.weightError) return;
+    const { activeModal, modalPetId: petId, careKind, careValue, careNote, feedingGrams, weightInput, weightUnit, recordDate, recordTime } = this.data;
+    if (!petId || petId !== this.data.selectedPetId) return;
+    const kind = activeModal === 'weight' ? '体重' : careKind;
+    if (activeModal === 'care' && !CARE_KINDS.some(item => item.kind === kind)) return;
+    const { value, note, error, field } = kind === '体重'
+      ? careFields(kind, '', '', weightInput, weightUnit)
+      : careFields(kind, careValue, careNote, feedingGrams);
     if (field === 'amount') { this.setData({ quantityError: error }); return; }
     if (error) { wx.showToast({ title: error, icon: 'none' }); return; }
-    this.setData({ careSaving: true, careNotice: '', recordNotice: '' });
+    const recordedAt = careRecordedAt(recordDate, recordTime);
+    if (!recordedAt) { this.setData({ timeError: '请选择有效且不晚于现在的时间' }); return; }
+    return this.writeHomeRecord({ petId, kind, fields: { value, note, recordedAt },
+      previousIds: new Set(this.careHistory.map(log => log.id)) });
+  },
+
+  async writeHomeRecord(attempt) {
+    const { petId, kind, fields } = attempt;
+    const key = `${petId}:${kind}`;
+    const busyField = kind === '体重' ? 'weightSaving' : 'careSaving';
+    this.setData({ [busyField]: true, careNotice: '', ...(kind === '体重' ? { weightNotice: '' } : { recordNotice: '' }) });
     try {
-      await createCareLog({ petId, kind, value, note, recordedAt: new Date().toISOString() });
+      try { await createCareLog({ petId, kind, ...fields }); }
+      catch (error) {
+        if (!this.pendingCareSaves?.has(key) && [400, 401, 403, 404, 422].includes(error?.statusCode)) {
+          this.setData({ careNotice: '记录未保存，请检查后再试' });
+          return;
+        }
+        if (!this.pendingCareSaves) this.pendingCareSaves = new Map();
+        this.pendingCareSaves.set(key, attempt);
+        this.setData({ saveCheck: 'pending' });
+        return;
+      }
       track('care.save');
-      this.setData({ careValue: '', careNote: '', feedingGrams: '', recordNotice: `${kind}已保存` });
-      if (this.careDrafts) this.careDrafts.delete(`${petId}:${kind}`);
-      if (!await this.loadWeights()) this.setData({ recordNotice: `${kind}已保存，记录暂未刷新，请重试读取。` });
-      this.dismissModal();
-      wx.showToast({ title: `${kind}已记录`, icon: 'success' });
-    } catch (error) {
-      this.setData({ careUnconfirmed: true, careNotice: `保存结果未确认：${describeError(error).loadErrorTitle}。请先刷新记录核对。` });
-      wx.showToast({ title: '结果未确认，请先刷新记录', icon: 'none' });
-    } finally { this.setData({ careSaving: false }); }
+      this.finishHomeRecord(attempt, await this.loadWeights());
+    } finally { this.setData({ [busyField]: false }); }
+  },
+
+  finishHomeRecord({ petId, kind }, refreshed) {
+    const key = `${petId}:${kind}`;
+    this.pendingCareSaves?.delete(key);
+    this.recordTimeDrafts?.delete(key);
+    const message = refreshed ? `${kind}已保存` : `${kind}已保存，记录暂未刷新，请重试读取。`;
+    if (kind === '体重') {
+      this.weightDrafts?.delete(petId);
+      this.setData({ weightInput: '', weightNotice: message });
+    } else {
+      this.careDrafts?.delete(key);
+      this.setData({ careValue: '', careNote: '', feedingGrams: '', recordNotice: message });
+    }
+    this.dismissModal();
+    wx.showToast({ title: `${kind}已保存`, icon: 'success' });
+  },
+
+  checkHomeSave() { return this.reconcileHomeRecord(false); },
+
+  retryHomeSave() {
+    if (this.isWriting() || this.data.saveCheck !== 'missing') return;
+    const { modalPetId, activeModal, careKind } = this.data;
+    const key = `${modalPetId}:${activeModal === 'weight' ? '体重' : careKind}`;
+    const attempt = this.pendingCareSaves?.get(key);
+    wx.showModal({
+      title: '重试保存？',
+      content: '近期记录未找到这笔提交。确认历史里没有这条记录后再重试。',
+      confirmText: '核对并重试',
+      success: ({ confirm }) => { if (confirm && attempt) return this.reconcileHomeRecord(true, attempt); },
+    });
+  },
+
+  async reconcileHomeRecord(retry, expectedAttempt) {
+    const { modalPetId, activeModal, careKind } = this.data;
+    const kind = activeModal === 'weight' ? '体重' : careKind;
+    const attempt = this.pendingCareSaves?.get(`${modalPetId}:${kind}`);
+    if (!activeModal || !attempt || modalPetId !== this.data.selectedPetId || this.isWriting() || this.data.weightLoading) return;
+    if (retry && (attempt !== expectedAttempt || this.data.saveCheck !== 'missing')) return;
+    this.setData({ checkingSave: true, saveCheck: 'pending' });
+    try {
+      if (!await this.loadWeights()) { this.setData({ saveCheck: 'failed' }); return; }
+      const status = careSaveStatus(this.careHistory, attempt);
+      if (status === 'saved') this.finishHomeRecord(attempt, true);
+      else if (status === 'missing' && retry) await this.writeHomeRecord(attempt);
+      else this.setData({ saveCheck: status });
+    } finally { this.setData({ checkingSave: false }); }
   },
 
   openDevice() {

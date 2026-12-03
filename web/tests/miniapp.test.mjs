@@ -1450,7 +1450,7 @@ test('home weight history filters foreign, malformed and unitless records and or
   assert.deepEqual(home.data.weightChart.history.map((x) => x.id), ['old', 'new']);
 });
 
-test('home invalid weight never writes and an unconfirmed save requires a read before another write', async () => {
+test('home invalid weight never writes and refreshing the chart cannot unlock an uncertain save', async () => {
   let writes = 0;
   const home = page('home', { ...careApi, createCareLog: async () => { writes++; throw { statusCode: 502 }; } });
   await home.loadSummary();
@@ -1461,8 +1461,78 @@ test('home invalid weight never writes and an unconfirmed save requires a read b
   assert.equal(writes, 0);
   home.onWeightInput({ detail: { value: '320' } }); await home.saveWeight(); await home.saveWeight();
   assert.equal(writes, 1); assert.equal(home.data.weightInput, '320');
-  assert.equal(home.data.weightUnconfirmed, true);
-  await home.loadWeights(); assert.equal(home.data.weightUnconfirmed, false);
+  assert.equal(home.data.saveCheck, 'pending');
+  await home.loadWeights(); await home.saveWeight();
+  assert.equal(home.data.saveCheck, 'pending'); assert.equal(writes, 1);
+  await home.checkHomeSave(); assert.equal(home.data.saveCheck, 'missing');
+});
+
+test('home records the selected local date and time and rejects future or invalid times', async () => {
+  const writes = [];
+  const home = page('home', { ...careApi, createCareLog: async payload => { writes.push(payload); } });
+  await home.loadSummary();
+  home.openWeightModal();
+  home.onWeightInput({ detail: { value: '321.5' } });
+  home.toggleRecordTime();
+  home.onHomeRecordDate({ detail: { value: '2099-12-03' } });
+  home.onHomeRecordTime({ detail: { value: '08:15' } });
+  await home.saveWeight();
+  assert.equal(writes.length, 0); assert.match(home.data.timeError, /有效/);
+  home.onHomeRecordDate({ detail: { value: '2024-02-31' } });
+  await home.saveWeight();
+  assert.equal(writes.length, 0);
+  home.onHomeRecordDate({ detail: { value: '2024-02-29' } });
+  home.closeModal();
+  await home.selectPet({ currentTarget: { dataset: { id: 'pet-b' } } });
+  home.openWeightModal();
+  assert.equal(home.data.recordDate, ''); home.closeModal();
+  await home.selectPet({ currentTarget: { dataset: { id: 'pet-a' } } });
+  home.openWeightModal();
+  assert.equal(home.data.recordDate, '2024-02-29');
+  await home.saveWeight();
+  assert.equal(writes[0].recordedAt, new Date('2024-02-29T08:15:00').toISOString());
+  assert.equal(writes[0].value, '321.5g');
+});
+
+test('home reconciles a committed feeding after a missing response without sending it twice', async () => {
+  const logs = [];
+  const writes = [];
+  const home = page('home', { ...careApi, listCareLogs: async () => ({ logs }),
+    createCareLog: async payload => { writes.push(payload); logs.push({ id: 'saved', ...payload }); throw { statusCode: 502 }; } });
+  await home.loadSummary(); home.openCareModal({ currentTarget: { dataset: { kind: '喂食' } } });
+  home.onFeedingGrams({ detail: { value: '5.2' } });
+  await home.saveCareRecord(); await home.saveCareRecord();
+  await home.checkHomeSave();
+  assert.equal(writes.length, 1);
+  assert.equal(home.data.activeModal, '');
+  assert.match(home.data.recordNotice, /喂食已保存/);
+  assert.equal(home.data.latestFeeding.id, 'saved');
+});
+
+test('home retries the exact dated submission only after a fresh check and explicit confirmation', async () => {
+  const writes = [];
+  let modal;
+  wx.showModal = options => { modal = options; };
+  const home = page('home', { ...careApi, createCareLog: async payload => {
+    writes.push(payload);
+    if (writes.length === 1) throw { statusCode: 502 };
+  } });
+  await home.loadSummary();
+  home.openCareModal({ currentTarget: { dataset: { kind: '喂食' } } });
+  home.toggleRecordTime();
+  home.onHomeRecordDate({ detail: { value: '2024-02-29' } });
+  home.onHomeRecordTime({ detail: { value: '08:15' } });
+  home.onFeedingGrams({ detail: { value: '5.2' } });
+  await home.saveCareRecord();
+  await home.checkHomeSave();
+  home.onHomeRecordTime({ detail: { value: '16:15' } });
+  home.retryHomeSave();
+  await modal.success({ confirm: false });
+  assert.equal(writes.length, 1);
+  home.retryHomeSave();
+  await modal.success({ confirm: true });
+  assert.deepEqual(writes, [writes[0], writes[0]]);
+  assert.equal(writes[1].recordedAt, new Date('2024-02-29T08:15:00').toISOString());
 });
 
 test('home read failure clears stale weights and a successful save stays successful when only refresh fails', async () => {
@@ -1961,37 +2031,38 @@ test('ambiguous home care failures preserve their own drafts and require a succe
     createCareLog: async () => { writes++; throw { statusCode: 502 }; } });
   await home.loadSummary(); home.openCareModal({ currentTarget: { dataset: { kind: '喂食' } } });
   home.onCareNote({ detail: { value: '喂食草稿' } }); await home.saveCareRecord(); await home.saveCareRecord();
-  assert.equal(writes, 1); assert.equal(home.data.careUnconfirmed, true);
+  assert.equal(writes, 1); assert.equal(home.data.saveCheck, 'pending');
   home.closeModal(); home.openCareModal({ currentTarget: { dataset: { kind: '清洁' } } });
   assert.equal(home.data.careNote, ''); home.closeModal(); home.openCareModal({ currentTarget: { dataset: { kind: '喂食' } } });
-  assert.equal(home.data.careNote, '喂食草稿'); assert.equal(home.data.careUnconfirmed, true);
-  readFails = true; await home.refreshCareRecords(); assert.equal(home.data.careUnconfirmed, true);
-  readFails = false; await home.refreshCareRecords(); assert.equal(home.data.careUnconfirmed, false);
+  assert.equal(home.data.careNote, '喂食草稿'); assert.equal(home.data.saveCheck, 'pending');
+  readFails = true; await home.checkHomeSave(); assert.equal(home.data.saveCheck, 'failed');
+  readFails = false; await home.checkHomeSave(); assert.equal(home.data.saveCheck, 'missing');
+  await home.saveCareRecord(); assert.equal(writes, 1);
 });
 
-test('a late care refresh cannot unlock a different or reopened confirmation modal', async () => {
-  for (const reopenKind of ['清洁', '喂食']) {
-    const pending = deferred();
-    let reads = 0; let writes = 0;
-    const home = page('home', { ...careApi,
-      listCareLogs: async () => ++reads === 1 ? { logs: [] } : pending.promise,
-      createCareLog: async () => { writes++; throw { statusCode: 502 }; },
-    });
-    const open = (kind) => home.openCareModal({ currentTarget: { dataset: { kind } } });
-    await home.loadSummary();
-    for (const kind of ['喂食', '清洁']) {
-      open(kind); home.onCareNote({ detail: { value: kind + '草稿' } });
-      await home.saveCareRecord(); home.closeModal();
-    }
-    open('喂食');
-    const refresh = home.refreshCareRecords();
-    home.closeModal(); open(reopenKind);
-    assert.equal(home.data.careUnconfirmed, true);
-    pending.resolve({ logs: [] }); await refresh;
-    assert.equal(home.data.careUnconfirmed, true);
-    assert.equal(home.data.careNote, reopenKind + '草稿');
-    await home.saveCareRecord(); assert.equal(writes, 2);
+test('home keeps the current draft and pet fixed until reconciliation finishes', async () => {
+  const pending = deferred();
+  let reads = 0; let writes = 0;
+  const home = page('home', { ...careApi,
+    listCareLogs: async () => ++reads === 1 ? { logs: [] } : pending.promise,
+    createCareLog: async () => { writes++; throw { statusCode: 502 }; },
+  });
+  const open = (kind) => home.openCareModal({ currentTarget: { dataset: { kind } } });
+  await home.loadSummary();
+  for (const kind of ['喂食', '清洁']) {
+    open(kind); home.onCareNote({ detail: { value: kind + '草稿' } });
+    await home.saveCareRecord(); home.closeModal();
   }
+  open('喂食');
+  const refresh = home.checkHomeSave();
+  home.closeModal(); open('清洁');
+  await home.selectPet({ currentTarget: { dataset: { id: 'pet-b' } } });
+  assert.equal(home.data.careKind, '喂食');
+  assert.equal(home.data.selectedPetId, 'pet-a');
+  pending.resolve({ logs: [] }); await refresh;
+  assert.equal(home.data.saveCheck, 'missing');
+  assert.equal(home.data.careNote, '喂食草稿');
+  await home.saveCareRecord(); assert.equal(writes, 2);
 });
 
 test('illness observations require a description and the device page only reads the selected pet', async () => {
@@ -2044,5 +2115,5 @@ test('confirmed home care writes remain saved when their following read fails', 
   await home.saveCareRecord(); await home.saveCareRecord();
   assert.equal(writes, 1); assert.equal(home.data.activeModal, '');
   assert.match(home.data.recordNotice, /换水已保存/); assert.match(home.data.recordNotice, /暂未刷新/);
-  assert.equal(home.data.careUnconfirmed, false); assert.equal(home.data.careNote, '');
+  assert.equal(home.data.saveCheck, ''); assert.equal(home.data.careNote, '');
 });
