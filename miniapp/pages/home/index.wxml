@@ -68,12 +68,19 @@
           </view>
         </view>
       </view>
-      <view class="carousel-caption"><text wx:if="{{weightSaving || careSaving}}">正在保存记录 · 暂停切换</text><text class="carousel-counter">{{petIndex + 1}} / {{petCount}}</text></view>
+      <view class="carousel-caption">
+        <button class="device-entry" bindtap="openDevice" disabled="{{loading || petSliding || weightSaving || careSaving}}" aria-label="为{{pet.name}}添加温湿度设备，尚未连接">
+          <view class="device-plus" aria-hidden="true">＋</view><text>添加设备</text>
+        </button>
+        <text wx:if="{{weightSaving || careSaving}}" class="carousel-save-note">正在保存</text>
+        <text class="carousel-counter">{{petIndex + 1}} / {{petCount}}</text>
+      </view>
+      <button wx:if="{{dueReminder}}" class="due-reminder" bindtap="openReminders" disabled="{{loading || petSliding || weightSaving || careSaving}}">
+        <text class="due-label">养护到期</text><text class="due-title">{{dueReminder.title}}</text>
+        <text class="due-count" wx:if="{{dueReminder.count > 1}}">{{dueReminder.count === 100 ? '100+' : dueReminder.count}} 项</text>
+        <text aria-hidden="true">›</text>
+      </button>
     </view>
-    <button class="device-card card device-empty" bindtap="openDevice" disabled="{{loading || petSliding || weightSaving || careSaving}}" aria-label="为{{pet.name}}添加温湿度设备，尚未连接">
-      <view class="device-summary"><text class="device-title">宠境环境</text><text class="device-subtitle">设备未连接</text></view>
-      <view class="device-add"><view class="device-plus">＋</view><text>添加设备</text></view>
-    </button>
   </view>
   <button wx:else class="primary-button first-pet-button" data-path="/pages/pet-edit/index" bindtap="openAction">＋ 添加第一只宠物</button>
 

@@ -22,3 +22,4 @@
 .care-preserved { margin-top: 8rpx; overflow-wrap: anywhere; }
 .care-quantity-row { display: flex; align-items: center; gap: 18rpx; margin-top: 12rpx; }
 .care-quantity-row .care-quantity-clear { flex-shrink: 0; width: auto; margin: 0; padding: 12rpx; background: transparent; color: #803c54; font-size: 24rpx; line-height: 2; }
+.care-save-status { display: flex; flex-direction: column; gap: 16rpx; color: #71354a; font-size: 25rpx; }

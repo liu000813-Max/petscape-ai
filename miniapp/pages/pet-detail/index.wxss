@@ -28,7 +28,10 @@
 .detail-care { display: flex; flex: 1; flex-direction: column; background: #fff; }
 .detail-page .detail-environment { display: block; width: 100%; margin: 0; background: #fff; color: #171619; text-align: left; line-height: 1.35; }
 .dashboard-title { display: block; font-size: 26rpx; font-weight: 700; line-height: 1.35; }
-.weight-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8rpx; }
+.weight-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4rpx 8rpx; }
+.detail-page .detail-quick { width: auto; min-height: 76rpx; margin: 0; padding: 0 12rpx; border-radius: 12rpx; font-size: 23rpx; font-weight: 700; line-height: 76rpx; white-space: nowrap; }
+.detail-page .quick-weight { background: #f4c1d3; color: #171515; }
+.detail-page .quick-feeding { align-self: flex-start; margin-top: 10rpx; background: #f9e9ef; color: #71354a; }
 .chart-modes { display: flex; align-self: flex-end; gap: 4rpx; margin-top: auto; padding: 4rpx; border-radius: 10rpx; background: #332b2f; }
 .detail-page .mode-button { width: 88rpx; min-height: 56rpx; margin: 0; padding: 0; border-radius: 8rpx; background: transparent; color: #eee3e7; font-size: 22rpx; line-height: 56rpx; }
 .detail-page .mode-button.chosen { background: #f4c1d3; color: #171515; font-weight: 700; }

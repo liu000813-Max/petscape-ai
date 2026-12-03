@@ -1,4 +1,4 @@
-const { listPets, listCareLogs, createCareLog } = require('../../utils/request');
+const { listPets, listCareLogs, createCareLog, listCareReminders } = require('../../utils/request');
 const { getSpeciesMeta } = require('../../utils/species');
 const { track } = require('../../utils/analytics');
 const { describeError } = require('../../utils/errors');
@@ -91,6 +91,7 @@ Page({
     careUnconfirmed: false,
     careLatest: null,
     recordNotice: '',
+    dueReminder: null,
     quickActions: [
       { title: '完善宠物档案', note: '记录物种与生活习性', path: '/pages/pet/index', tone: 'dark' },
       { title: '查看养护知识', note: '按物种快速查找', path: '/pages/knowledge/index', tone: 'light' },
@@ -138,8 +139,9 @@ Page({
     if (this.isWriting() || this.data.activeModal) return;
     const sequence = (this.summarySequence || 0) + 1; this.summarySequence = sequence;
     this.weightSequence = (this.weightSequence || 0) + 1;
+    this.reminderSequence = (this.reminderSequence || 0) + 1;
     this.cancelPetSlide();
-    this.setData({ loading: true, loadError: '', loadErrorTitle: '', loadErrorDetail: '' });
+    this.setData({ loading: true, loadError: '', loadErrorTitle: '', loadErrorDetail: '', dueReminder: null });
     try {
       const result = await listPets();
       if (sequence !== this.summarySequence) return;
@@ -153,7 +155,7 @@ Page({
         ...(!sameVisiblePet ? { ...EMPTY_DAILY_RECORDS, weightLoading: false, weightError: '', weightDiagnostic: '' } : {}),
         ...(switched ? { weightInput: '', weightUnit: 'g', weightNotice: '', weightUnconfirmed: false, recordNotice: '' } : {}),
       });
-      if (pet) await this.loadWeights({ keepVisible: sameVisiblePet });
+      if (pet) await Promise.all([this.loadWeights({ keepVisible: sameVisiblePet }), this.loadDueReminder(pet.id)]);
     } catch (error) {
       if (sequence !== this.summarySequence) return;
       this.setData({
@@ -173,11 +175,26 @@ Page({
       weightInput: this.data.weightInput, weightUnit: this.data.weightUnit,
       weightNotice: this.data.weightNotice, weightUnconfirmed: this.data.weightUnconfirmed,
     });
-    this.setData({ pet, selectedPetId: pet.id, recordNotice: '', petSlideTransform: '', petSliding: false,
+    this.setData({ pet, selectedPetId: pet.id, recordNotice: '', dueReminder: null, petSlideTransform: '', petSliding: false,
       petIndex: this.data.pets.findIndex((item) => item.id === pet.id), ...(this.weightDrafts.get(pet.id) || {
       weightInput: '', weightUnit: 'g', weightNotice: '', weightUnconfirmed: false,
     }) });
-    return this.loadWeights();
+    await Promise.all([this.loadWeights(), this.loadDueReminder(pet.id)]);
+  },
+
+  async loadDueReminder(petId) {
+    const sequence = (this.reminderSequence || 0) + 1;
+    this.reminderSequence = sequence;
+    try {
+      const { reminders } = await listCareReminders({ petId, limit: 100 });
+      if (sequence !== this.reminderSequence || petId !== this.data.selectedPetId) return;
+      const now = Date.now();
+      const due = reminders.filter(item => item.petId === petId && !item.completedAt && Date.parse(item.dueAt) <= now)
+        .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
+      this.setData({ dueReminder: due.length ? { title: due[0].title, count: due.length } : null });
+    } catch (_) {
+      // Daily records remain usable when the reminder request fails.
+    }
   },
 
   onPetSwipe(event) {
@@ -406,6 +423,12 @@ Page({
     if (this.data.loading || this.isWriting() || this.data.activeModal || this.data.petSliding) return;
     const petId = this.data.pet?.id;
     if (petId) this.openPetPage(`/pages/care-log/index?petId=${encodeURIComponent(petId)}`);
+  },
+
+  openReminders() {
+    if (this.data.loading || this.isWriting() || this.data.activeModal || this.data.petSliding) return;
+    const petId = this.data.pet?.id;
+    if (petId && this.data.dueReminder) this.openPetPage(`/pages/care-log/index?petId=${encodeURIComponent(petId)}&section=reminders`);
   },
 
   openFeedingPlan() {

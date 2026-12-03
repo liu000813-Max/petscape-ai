@@ -137,8 +137,11 @@ Page({
     if (this.data.pet) wx.navigateTo({ url: '/pages/pet-edit/index?id=' + encodeURIComponent(this.data.pet.id) });
   },
 
-  openCare() {
-    if (this.data.pet) wx.navigateTo({ url: '/pages/care-log/index?petId=' + encodeURIComponent(this.data.pet.id) });
+  openCare(event) {
+    if (!this.data.pet) return;
+    const quick = event?.currentTarget?.dataset?.quick;
+    const suffix = quick === 'weight' || quick === 'feeding' ? '&quick=' + quick : '';
+    wx.navigateTo({ url: '/pages/care-log/index?petId=' + encodeURIComponent(this.data.pet.id) + suffix });
   },
 
   async loadGrowth(reset = true) {

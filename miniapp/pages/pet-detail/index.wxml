@@ -43,6 +43,7 @@
               </view>
             </view>
             <view wx:else class="records-status">暂无记录</view>
+            <button class="detail-quick quick-feeding" bindtap="openCare" data-quick="feeding">＋ 记喂食</button>
             <button class="care-link" bindtap="openCare">查看记录 <text aria-hidden="true">›</text></button>
           </view>
           <button class="detail-environment" bindtap="openDevice" aria-label="温湿度设备未连接，添加设备">
@@ -52,7 +53,10 @@
           </button>
         </view>
         <view class="detail-weight">
-          <view class="weight-heading"><text class="dashboard-title">体重趋势</text><text wx:if="{{latestWeight}}" class="weight-unit">g</text></view>
+          <view class="weight-heading">
+            <text class="dashboard-title">体重趋势<text wx:if="{{latestWeight}}" class="weight-unit"> · g</text></text>
+            <button class="detail-quick quick-weight" bindtap="openCare" data-quick="weight">＋ 记体重</button>
+          </view>
           <view wx:if="{{recordsLoading}}" class="records-status">正在读取养护记录</view>
           <view wx:elif="{{recordsError}}" class="detail-error">
             <text class="error-title">{{recordsError.title}}</text><text>{{recordsError.message}}</text>

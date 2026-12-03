@@ -1178,13 +1178,80 @@ test('failed care reads clear stale lists, block writes and recover on explicit 
   assert.equal(care.data.error, ''); assert.equal(care.data.logs[0].id, 'old');
 });
 
-test('failed care save preserves the draft for a retry and empty state opens pet profiles', async () => {
+test('a lost care save response preserves the draft and verifies the created row without another write', async () => {
   let tries = 0;
-  const care = page('care-log', { ...careApi, createCareLog: async () => { if (++tries === 1) throw new Error('offline'); } });
-  await care.onShow(); care.onNoteInput({ detail: { value: '观察记录' } });
+  const logs = [];
+  const care = page('care-log', { ...careApi, listCareLogs: async () => ({ logs }),
+    createCareLog: async payload => { tries++; logs.push({ id: 'committed', ...payload }); throw new Error('offline'); } });
+  await care.onShow(); care.openComposer(); care.onNoteInput({ detail: { value: '观察记录' } });
   await care.submit(); assert.equal(care.data.note, '观察记录'); assert.equal(care.data.submitting, false);
-  await care.submit(); assert.equal(tries, 2); assert.equal(care.data.note, '');
+  await care.submit(); assert.equal(tries, 1);
+  assert.equal(care.data.saveCheck, 'pending');
+  await care.checkSaveResult();
+  assert.equal(tries, 1);
+  assert.equal(care.data.note, '');
+  assert.equal(care.data.composerOpen, false);
   care.openPets(); assert.deepEqual(navigation, ['switchTab', '/pages/pet/index']);
+});
+
+test('care reconciliation never mistakes a pre-existing identical record for a new one', async () => {
+  const writes = [];
+  const recordedAt = '2024-06-01T04:30:00Z';
+  const logs = [{ id: 'existing', petId: 'pet-a', kind: '喂食', note: '主粮', value: null, recordedAt }];
+  const care = page('care-log', { ...careApi, listCareLogs: async () => ({ logs }),
+    createCareLog: async payload => { writes.push(payload); throw new Error('offline'); } });
+  await care.onShow();
+  care.openComposer();
+  care.onNoteInput({ detail: { value: '主粮' } });
+  care.recordTimestamp = () => recordedAt;
+  await care.submit();
+  await care.checkSaveResult();
+  assert.equal(care.data.saveCheck, 'missing');
+  assert.equal(care.data.note, '主粮');
+  assert.equal(writes.length, 1);
+  logs.push({ id: 'late', ...writes[0] });
+  let modal;
+  wx.showModal = options => { modal = options; };
+  care.retryCareSave();
+  await modal.success({ confirm: true });
+  assert.equal(writes.length, 1);
+  assert.equal(care.data.saveCheck, '');
+});
+
+test('detail weight and feeding shortcuts preselect the requested pet and numeric form', async () => {
+  const detail = page('pet-detail');
+  detail.setData({ pet: carePets[1] });
+  for (const [link, kind] of [['weight', '体重'], ['feeding', '喂食']]) {
+    detail.openCare({ currentTarget: { dataset: { quick: link } } });
+    assert.deepEqual(navigation, ['navigateTo', '/pages/care-log/index?petId=pet-b&quick=' + link]);
+    const care = page('care-log', careApi);
+    care.onLoad({ petId: 'pet-b', quick: link });
+    await care.onShow();
+    assert.equal(care.data.selectedPetId, 'pet-b');
+    assert.equal(care.data.composerOpen, true);
+    assert.equal(care.recordKind(), kind);
+    assert.equal(care.data.amount, '');
+  }
+});
+
+test('home due-reminder strip belongs to the selected pet and ignores a late previous read', async () => {
+  const previous = deferred();
+  const past = new Date(Date.now() - 60000).toISOString();
+  const future = new Date(Date.now() + 60000).toISOString();
+  const home = page('home', { ...careApi, listCareReminders: ({ petId }) => petId === 'pet-a' ? previous.promise : Promise.resolve({ reminders: [
+    { id: 'other', petId: 'pet-a', title: '旧宠物提醒', dueAt: past },
+    { id: 'future', petId, title: '尚未到期', dueAt: future },
+    { id: 'done', petId, title: '已经完成', dueAt: past, completedAt: past },
+    { id: 'now', petId, title: '换清水', dueAt: past },
+  ] }) });
+  const first = home.loadSummary();
+  await Promise.resolve();
+  await home.selectPet({ currentTarget: { dataset: { id: 'pet-b' } } });
+  previous.resolve({ reminders: [{ id: 'previous', petId: 'pet-a', title: '米粒换水', dueAt: past }] });
+  await first;
+  assert.deepEqual(home.data.dueReminder, { title: '换清水', count: 1 });
+  home.openReminders();
+  assert.deepEqual(navigation, ['navigateTo', '/pages/care-log/index?petId=pet-b&section=reminders']);
 });
 
 test('reminder creation keeps the pet and draft fixed while pending and blocks other mutations', async () => {

@@ -8,38 +8,46 @@
       <button wx:if="{{!composerOpen}}" class="care-add" bindtap="openComposer" disabled="{{submitting || reminding || completingId || deletingId}}">＋ 记一条</button>
     </view>
     <view wx:if="{{composerOpen}}" class="form-card section">
-      <view class="section-head"><text class="section-title">{{editingId ? '编辑记录' : '新增记录'}}</text><button class="care-action" bindtap="closeComposer" disabled="{{submitting}}">取消</button></view>
+      <view class="section-head"><text class="section-title">{{editingId ? '编辑记录' : '新增记录'}}</text><button class="care-action" bindtap="closeComposer" disabled="{{submitting || checkingSave}}">{{saveCheck ? '返回历史' : '取消'}}</button></view>
       <text class="field-label">记录类型</text>
       <view wx:if="{{editingId}}" class="picker-value">{{editingKind}}</view>
-      <picker wx:else disabled="{{submitting}}" mode="selector" range="{{kinds}}" value="{{kindIndex}}" bindchange="onKindChange"><view class="picker-value">{{kinds[kindIndex]}}　⌄</view></picker>
+      <picker wx:else disabled="{{submitting || saveCheck}}" mode="selector" range="{{kinds}}" value="{{kindIndex}}" bindchange="onKindChange"><view class="picker-value">{{kinds[kindIndex]}}　⌄</view></picker>
     <block wx:if="{{(editingKind || kinds[kindIndex]) === '体重' || (editingKind || kinds[kindIndex]) === '喂食'}}">
       <text class="field-label">{{(editingKind || kinds[kindIndex]) === '体重' ? '本次体重' : '本次喂食克数 · 选填'}}</text>
       <view class="care-quantity-row">
         <view class="quantity-field {{quantityError ? 'quantity-field-invalid' : ''}}">
-          <input class="quantity-input" type="digit" value="{{amount}}" placeholder="{{preservedValue ? '保留原值' : '输入数值'}}" placeholder-class="quantity-placeholder" maxlength="16" aria-label="{{(editingKind || kinds[kindIndex]) === '体重' ? '输入体重' : '输入喂食克数'}}" disabled="{{submitting}}" bindinput="onQuantityInput" />
+          <input class="quantity-input" type="digit" value="{{amount}}" placeholder="{{preservedValue ? '保留原值' : '输入数值'}}" placeholder-class="quantity-placeholder" maxlength="16" aria-label="{{(editingKind || kinds[kindIndex]) === '体重' ? '输入体重' : '输入喂食克数'}}" disabled="{{submitting || saveCheck}}" bindinput="onQuantityInput" />
           <text class="quantity-suffix">{{unit}}</text>
         </view>
         <view wx:if="{{(editingKind || kinds[kindIndex]) === '体重'}}" class="weight-units">
-          <button class="unit-button {{unit === 'g' ? 'is-active' : ''}}" data-unit="g" bindtap="onWeightUnit" disabled="{{submitting || reminding || completingId}}">g</button>
-          <button class="unit-button {{unit === 'kg' ? 'is-active' : ''}}" data-unit="kg" bindtap="onWeightUnit" disabled="{{submitting || reminding || completingId}}">kg</button>
+          <button class="unit-button {{unit === 'g' ? 'is-active' : ''}}" data-unit="g" bindtap="onWeightUnit" disabled="{{submitting || saveCheck}}">g</button>
+          <button class="unit-button {{unit === 'kg' ? 'is-active' : ''}}" data-unit="kg" bindtap="onWeightUnit" disabled="{{submitting || saveCheck}}">kg</button>
         </view>
-        <button wx:elif="{{amount || preservedValue}}" class="care-quantity-clear" bindtap="clearQuantity" disabled="{{submitting}}">清除</button>
+        <button wx:elif="{{amount || preservedValue}}" class="care-quantity-clear" bindtap="clearQuantity" disabled="{{submitting || saveCheck}}">清除</button>
       </view>
       <text wx:if="{{preservedValue}}" class="muted care-preserved">原值 {{preservedValue}}</text>
       <text class="quantity-hint {{quantityError ? 'quantity-error' : ''}}" aria-live="polite">{{quantityError || '最多一位小数'}}</text>
     </block>
     <block wx:if="{{(editingKind || kinds[kindIndex]) !== '体重'}}">
       <text class="field-label">{{(editingKind || kinds[kindIndex]) === '喂食' ? '食物与份数 · 选填' : '简记 · 选填'}}</text>
-      <input disabled="{{submitting}}" class="input" maxlength="200" placeholder="{{(editingKind || kinds[kindIndex]) === '喂食' ? '例如 主粮、蟋蟀 2 只' : '例如 更换饮水'}}" value="{{value}}" bindinput="onValueInput" />
+      <input disabled="{{submitting || saveCheck}}" class="input" maxlength="200" placeholder="{{(editingKind || kinds[kindIndex]) === '喂食' ? '例如 主粮、蟋蟀 2 只' : '例如 更换饮水'}}" value="{{value}}" bindinput="onValueInput" />
     </block>
       <text class="field-label">{{(editingKind || kinds[kindIndex]) === '生病' ? '症状与观察 · 必填' : '备注 · 选填'}}</text>
-      <textarea disabled="{{submitting}}" class="textarea" maxlength="2000" placeholder="记录观察到的变化" value="{{note}}" bindinput="onNoteInput" />
-      <view class="record-date-heading"><text class="field-label">记录时间</text><button wx:if="{{recordDate}}" class="care-action" bindtap="useCurrentTime" disabled="{{submitting}}">用当前时间</button></view>
+      <textarea disabled="{{submitting || saveCheck}}" class="textarea" maxlength="2000" placeholder="记录观察到的变化" value="{{note}}" bindinput="onNoteInput" />
+      <view class="record-date-heading"><text class="field-label">记录时间</text><button wx:if="{{recordDate}}" class="care-action" bindtap="useCurrentTime" disabled="{{submitting || saveCheck}}">用当前时间</button></view>
       <view class="grid-2">
-        <picker mode="date" value="{{recordDate || today}}" end="{{today}}" bindchange="onRecordDate" disabled="{{submitting}}" aria-label="记录日期"><view class="picker-value">{{recordDate || '今天'}}　⌄</view></picker>
-        <picker mode="time" value="{{recordTime || nowTime}}" bindchange="onRecordTime" disabled="{{submitting}}" aria-label="记录时间"><view class="picker-value">{{recordTime || (recordDate ? '选择时间' : '现在')}}　⌄</view></picker>
+        <picker mode="date" value="{{recordDate || today}}" end="{{today}}" bindchange="onRecordDate" disabled="{{submitting || saveCheck}}" aria-label="记录日期"><view class="picker-value">{{recordDate || '今天'}}　⌄</view></picker>
+        <picker mode="time" value="{{recordTime || nowTime}}" bindchange="onRecordTime" disabled="{{submitting || saveCheck}}" aria-label="记录时间"><view class="picker-value">{{recordTime || (recordDate ? '选择时间' : '现在')}}　⌄</view></picker>
       </view>
-      <button class="primary-button section" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">{{editingId ? '保存修改' : '保存记录'}}</button>
+      <view wx:if="{{saveCheck}}" class="care-save-status section" role="status">
+        <text wx:if="{{saveCheck === 'missing'}}">近期历史未找到这条记录，请确认后重试。</text>
+        <text wx:elif="{{saveCheck === 'limited'}}">近期历史无法确认这条记录，请勿重复提交。</text>
+        <text wx:elif="{{saveCheck === 'failed'}}">暂时读不到历史，草稿已保留在此页。</text>
+        <text wx:else>保存结果待确认，草稿已保留在此页。</text>
+        <button wx:if="{{saveCheck === 'missing'}}" class="secondary-button" bindtap="retryCareSave">核对并重试</button>
+        <button wx:else class="primary-button" loading="{{checkingSave}}" disabled="{{checkingSave || submitting}}" bindtap="checkSaveResult">核对保存结果</button>
+      </view>
+      <button wx:else class="primary-button section" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">{{editingId ? '保存修改' : '保存记录'}}</button>
     </view>
   </block>
   <view wx:else class="empty card section"><view>先建立一份宠物档案，再开始记录养护。</view><button class="primary-button section" bindtap="openPets">建立宠物档案</button></view>
@@ -56,7 +64,7 @@
       </view>
     </view>
   </view>
-  <view wx:if="{{!loading && pets.length && !error && !composerOpen}}" class="section">
+  <view wx:if="{{!loading && pets.length && !error && !composerOpen}}" id="care-reminders" class="section">
     <view class="section-head"><text class="section-title">养护提醒</text></view><view class="muted">进入此页查看到期事项。</view>
     <view wx:for="{{reminders}}" wx:key="id" class="log-card card section"><view class="section-head"><text>{{item.title}}</text><text class="badge">{{item.completedAt ? '已完成' : item.overdue ? '已到期' : '待完成'}}</text></view><text class="muted">{{item.displayTime}}</text><button wx:if="{{!item.completedAt}}" disabled="{{submitting || reminding || completingId}}" loading="{{completingId === item.id}}" class="secondary-button" data-id="{{item.id}}" bindtap="completeReminder">标记完成</button></view>
     <view class="card section"><text class="field-label">新增提醒</text><input disabled="{{submitting || reminding || completingId}}" class="input" maxlength="160" placeholder="例如更换饮水、清洁宠境" value="{{reminderTitle}}" bindinput="onReminderTitle" /><view class="grid-2"><picker disabled="{{submitting || reminding || completingId}}" mode="date" value="{{reminderDate}}" bindchange="onReminderDate"><view class="picker-value">{{reminderDate}}</view></picker><picker disabled="{{submitting || reminding || completingId}}" mode="time" value="{{reminderTime}}" bindchange="onReminderTime"><view class="picker-value">{{reminderTime}}</view></picker></view><button class="primary-button section" loading="{{reminding}}" disabled="{{submitting || reminding || completingId}}" bindtap="addReminder">添加提醒</button></view>
