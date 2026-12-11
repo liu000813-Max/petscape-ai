@@ -696,6 +696,62 @@ test('settings permissions open only after a tap and failed permission entry giv
   assert.match(notices.at(-1).title, /权限设置/);
 });
 
+test('new profiles offer the first care record for the saved pet even after navigation fails', async () => {
+  const pet = { id: 'new-pet', name: '团子', speciesCode: 'rat' };
+  let creates = 0;
+  let updates = 0;
+  const routes = [];
+  wx.redirectTo = (options) => routes.push(options);
+  const form = page('pet-edit', {
+    createPet: async ({ name }) => { creates++; assert.equal(name, pet.name); return pet; },
+    updatePet: async () => { updates++; },
+  });
+  form.setData({ 'form.name': '  ' + pet.name + '  ', 'form.speciesCode': pet.speciesCode });
+  await form.submit();
+  assert.equal(form.data.profileCreated, true);
+  assert.equal(form.data.saving, false);
+  assert.equal(form.data.id, pet.id);
+  assert.equal(form.data.form.name, pet.name);
+  const choose = (kind) => form.openFirstCare({ currentTarget: { dataset: { kind } } });
+  choose('weight');
+  choose('feeding');
+  assert.equal(routes.length, 1);
+  assert.equal(routes[0].url, '/pages/care-log/index?petId=new-pet&quick=weight');
+  routes[0].fail();
+  assert.equal(form.data.leaving, false);
+  await form.submit();
+  assert.equal(creates, 1);
+  assert.equal(updates, 0);
+  choose('feeding');
+  const destination = new URL(routes[1].url, 'https://test.petscape.invalid');
+  const care = page('care-log', { ...careApi, listPets: async () => ({ pets: [...carePets, pet] }) });
+  care.onLoad(Object.fromEntries(destination.searchParams));
+  await care.onShow();
+  assert.equal(care.data.selectedPetId, pet.id);
+  assert.equal(care.data.composerOpen, true);
+  assert.equal(care.recordKind(), '喂食');
+});
+
+test('skipping the first record leaves the profile saved and ordinary edits keep their existing exit', async () => {
+  let back;
+  let home;
+  wx.navigateBack = (options) => { back = options; };
+  wx.switchTab = (options) => { home = options.url; };
+  const created = page('pet-edit');
+  created.setData({ profileCreated: true, id: 'new-pet', isEdit: true });
+  created.skipFirstCare();
+  assert.equal(created.data.leaving, true);
+  back.fail();
+  assert.equal(home, '/pages/home/index');
+
+  const edit = page('pet-edit', { updatePet: async () => {} });
+  edit.setData({ id: 'pet-a', isEdit: true, 'form.name': '米粒', 'form.speciesCode': 'rat' });
+  await edit.submit();
+  assert.equal(edit.data.profileCreated, false);
+  assert.equal(notices.at(-1).title, '档案已更新');
+  edit.onUnload();
+});
+
 test('pet photo partial failure preserves the new pet ID and retries without duplicating the pet', async () => {
   let creates = 0; let uploads = 0; const changes = [];
   const form = page('pet-edit', {
@@ -707,9 +763,11 @@ test('pet photo partial failure preserves the new pet ID and retries without dup
   form.photoDraft = { path: '/temporary.jpg', bytes: new ArrayBuffer(4), mime: 'image/jpeg' };
   await form.submit();
   assert.equal(form.data.id, 'new-pet'); assert.equal(form.data.isEdit, true);
+  assert.equal(form.data.profileCreated, false);
   assert.match(form.data.photoNotice, /档案已保存/);
   await form.submit();
   assert.equal(creates, 1); assert.equal(uploads, 2);
+  assert.equal(form.data.profileCreated, true);
   assert.ok(changes.some(({ id, data }) => id === 'new-pet' && data.coverAssetId === 'photo-a'));
 });
 

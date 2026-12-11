@@ -1,4 +1,20 @@
-<view class="page">
+<view wx:if="{{profileCreated}}" class="page first-care-result">
+  <view class="first-care-status">
+    <view class="first-care-check" aria-hidden="true"><view></view></view>
+    <view class="first-care-title" role="heading" aria-level="1">档案已创建</view>
+  </view>
+  <view class="first-care-choice">
+    <image wx:if="{{photoPreview || speciesImage}}" class="first-care-avatar" src="{{photoPreview || speciesImage}}" mode="aspectFill" binderror="onPhotoError" aria-hidden="true" />
+    <text class="first-care-pet">{{form.name}}</text>
+    <text class="first-care-caption">为它记下第一笔养护</text>
+    <view class="first-care-actions">
+      <button class="first-care-action" data-kind="weight" bindtap="openFirstCare" disabled="{{leaving}}">记体重</button>
+      <button class="first-care-action" data-kind="feeding" bindtap="openFirstCare" disabled="{{leaving}}">记喂食</button>
+    </view>
+  </view>
+  <button class="first-care-skip" bindtap="skipFirstCare" disabled="{{leaving}}">稍后再记</button>
+</view>
+<view wx:else class="page">
   <view class="eyebrow">PET PROFILE</view>
   <view class="title">{{isEdit ? '编辑档案' : '建立档案'}}</view>
   <view wx:if="{{loading}}" class="loading">正在读取档案</view>

@@ -81,3 +81,87 @@
 .life-stage-reference { display: flex; flex-direction: column; margin-top: 16rpx; padding: 18rpx; border-radius: 12rpx; background: #faf7f8; color: #665c60; font-size: 23rpx; line-height: 1.65; }
 .life-stage-species { margin-bottom: 6rpx; color: #463c40; }
 .life-stage-warning { margin-top: 12rpx; color: #8b435b; font-size: 23rpx; line-height: 1.6; }
+
+.first-care-status {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin: 24rpx 0 32rpx;
+}
+
+.first-care-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  background: #f3c0d2;
+}
+
+.first-care-check view {
+  width: 21rpx;
+  height: 12rpx;
+  border-left: 4rpx solid #171417;
+  border-bottom: 4rpx solid #171417;
+  transform: translateY(-2rpx) rotate(-45deg);
+}
+
+.first-care-title { font-size: 42rpx; font-weight: 700; line-height: 1.2; }
+
+.first-care-choice {
+  padding: 36rpx 28rpx 28rpx;
+  border-radius: 28rpx;
+  background: #181517;
+  color: #ffffff;
+  text-align: center;
+}
+
+.first-care-avatar {
+  display: block;
+  width: 112rpx;
+  height: 112rpx;
+  margin: 0 auto 16rpx;
+  border-radius: 50%;
+  background: #ffffff;
+}
+
+.first-care-pet {
+  display: block;
+  font-size: 38rpx;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.first-care-caption { display: block; margin: 10rpx 0 30rpx; color: #e5d7dc; font-size: 26rpx; }
+
+.first-care-actions { display: flex; gap: 18rpx; }
+
+.first-care-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 88rpx;
+  margin: 0;
+  padding: 10rpx;
+  border-radius: 16rpx;
+  background: #f3c0d2;
+  color: #171417;
+  font-size: 28rpx;
+  font-weight: 700;
+}
+
+.first-care-action + .first-care-action { margin-top: 0; }
+
+.first-care-skip {
+  display: block;
+  min-height: 88rpx;
+  margin: 18rpx auto 0;
+  background: transparent;
+  color: #51464a;
+  font-size: 26rpx;
+  line-height: 88rpx;
+}

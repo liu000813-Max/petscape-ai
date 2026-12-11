@@ -11,6 +11,8 @@ Page({
     isEdit: false,
     loading: false,
     saving: false,
+    profileCreated: false,
+    leaving: false,
     choosingPhoto: false,
     loadFailed: false,
     photoPreview: '',
@@ -70,6 +72,11 @@ Page({
         this.setData({ loading: false, loadFailed: true });
         wx.showToast({ title: '档案读取失败', icon: 'none' });
       });
+  },
+
+  onUnload() {
+    this.closed = true;
+    clearTimeout(this.returnTimer);
   },
 
   onInput(event) {
@@ -148,7 +155,7 @@ Page({
   },
 
   async submit() {
-    if (this.data.saving || this.data.loading || this.data.choosingPhoto || this.data.loadFailed) return;
+    if (this.data.saving || this.data.profileCreated || this.data.loading || this.data.choosingPhoto || this.data.loadFailed) return;
     if (this.data.lifeStageWarning) {
       wx.showToast({ title: '请先重新确认生命阶段', icon: 'none' });
       return;
@@ -182,6 +189,7 @@ Page({
         await updatePet(this.data.id, payload);
       } else {
         const pet = await createPet(payload);
+        this.createdProfile = true;
         this.setData({ id: pet.id, isEdit: true });
       }
       profileSaved = true;
@@ -207,9 +215,15 @@ Page({
         this.photoDraft = null; this.uploadedPhotoId = null;
         this.setData({ photoSelected: false, photoNotice: '头像已保存' });
       }
-      wx.showToast({ title: this.data.isEdit ? '档案已更新' : '档案已创建', icon: 'success' });
-      setTimeout(() => wx.navigateBack(), 500);
+      if (this.closed) return;
+      if (this.createdProfile) {
+        this.setData({ profileCreated: true, saving: false, 'form.name': payload.name }, () => wx.pageScrollTo?.({ scrollTop: 0, duration: 0 }));
+        return;
+      }
+      wx.showToast({ title: '档案已更新', icon: 'success' });
+      this.returnTimer = setTimeout(() => wx.navigateBack(), 500);
     } catch (error) {
+      if (this.closed) return;
       this.setData({ saving: false });
       if (profileSaved && this.photoDraft) {
         this.setData({ photoNotice: error.code === 'PHOTO_REQUIRES_CONNECTION' ? '档案已保存；演示模式不能上传头像，请连接正式接口。' : '档案已保存，头像尚未确认保存。请重试，原头像不会被删除。' });
@@ -219,5 +233,27 @@ Page({
       const message = error && error.statusCode === 401 ? '登录状态已失效' : '保存失败，请稍后再试';
       wx.showToast({ title: message, icon: 'none' });
     }
+  },
+
+  openFirstCare(event) {
+    const { kind } = event.currentTarget.dataset;
+    if (kind !== 'weight' && kind !== 'feeding') return;
+    this.leaveCreatedProfile('/pages/care-log/index?petId=' + encodeURIComponent(this.data.id) + '&quick=' + kind);
+  },
+
+  skipFirstCare() {
+    this.leaveCreatedProfile();
+  },
+
+  leaveCreatedProfile(url) {
+    if (!this.data.profileCreated || this.data.leaving || this.closed) return;
+    this.setData({ leaving: true });
+    const fail = () => {
+      if (this.closed) return;
+      this.setData({ leaving: false });
+      wx.showToast({ title: '页面未打开，请重试', icon: 'none' });
+    };
+    if (url) wx.redirectTo({ url, fail });
+    else wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/home/index', fail }) });
   },
 });
