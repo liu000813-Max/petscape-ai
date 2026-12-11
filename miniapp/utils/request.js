@@ -240,7 +240,12 @@ function mockRequest(path, options) {
     const query = options.data || {};
     return Promise.resolve({ providers: mockProviders.filter((item) => (!query.city || item.city === query.city) && (!query.serviceType || item.serviceType === query.serviceType)) });
   }
-  if (path === '/api/v1/care-reminders' && (!options.method || options.method === 'GET')) return Promise.resolve({ reminders: mockReminders.filter((item) => !options.data.petId || item.petId === options.data.petId) });
+  if (path === '/api/v1/care-reminders' && (!options.method || options.method === 'GET')) {
+    const { petId, limit = 50 } = options.data || {};
+    const reminders = mockReminders.filter(item => !petId || item.petId === petId)
+      .sort((a, b) => String(a.completedAt || '').localeCompare(String(b.completedAt || '')) || Date.parse(a.dueAt) - Date.parse(b.dueAt));
+    return Promise.resolve({ reminders: reminders.slice(0, limit) });
+  }
   if (path === '/api/v1/care-reminders' && options.method === 'POST') {
     const reminder = { id: `mock-reminder-${Date.now()}`, ...options.data, completedAt: null };
     mockReminders.push(reminder); return Promise.resolve(reminder);

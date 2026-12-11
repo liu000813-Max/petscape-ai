@@ -42,7 +42,7 @@
       <text class="plan-estimate-basis">{{draftBasis}}</text>
     </view>
     <view wx:if="{{formError || planError}}" class="plan-error" role="alert">{{formError || planError}}</view>
-    <text class="plan-footnote">计划保存在此设备。</text>
+    <text class="plan-footnote">计划保存在此设备。新设或修改的安排从今天起生效。</text>
     <button class="primary-button plan-save" bindtap="saveSettings" disabled="{{!!planError}}">保存计划</button>
     <button wx:if="{{plan}}" class="plan-stop" bindtap="stopPlan" disabled="{{!!planError}}">停止计划</button>
   </block>
@@ -64,30 +64,29 @@
       </view>
       <view class="plan-calendar-grid">
         <text wx:for="{{weekdays}}" wx:key="*this" class="plan-weekday">{{item}}</text>
-        <block wx:for="{{days}}" wx:key="date">
-          <view wx:if="{{item.blank}}"></view>
-          <button wx:else class="plan-day {{item.selected ? 'day-selected' : ''}} {{item.today ? 'day-today' : ''}}" data-date="{{item.date}}" bindtap="selectDay" aria-label="{{item.label}}" aria-pressed="{{item.selected}}">
+        <view wx:for="{{days}}" wx:key="date" class="plan-cell">
+          <button wx:if="{{!item.blank}}" class="plan-day {{item.selected ? 'day-selected' : ''}} {{item.today ? 'day-today' : ''}}" data-date="{{item.date}}" bindtap="selectDay" aria-label="{{item.label}}" aria-pressed="{{item.selected}}">
             <text>{{item.day}}</text>
-            <view class="plan-day-marks" aria-hidden="true">
-              <view wx:if="{{item.scheduled}}" class="plan-scheduled-mark"></view>
-              <view wx:if="{{item.recorded}}" class="plan-recorded-mark"></view>
-            </view>
+            <view class="plan-day-marks" aria-hidden="true"><view wx:if="{{item.status}}" class="plan-mark mark-{{item.status}}"></view></view>
           </button>
-        </block>
+        </view>
       </view>
       <view class="plan-legend">
-        <view><view class="plan-scheduled-mark" aria-hidden="true"></view><text>计划喂食</text></view>
-        <view><view class="plan-recorded-mark" aria-hidden="true"></view><text>实际记录</text></view>
+        <view><view class="plan-mark mark-planned" aria-hidden="true"></view><text>计划喂食</text></view>
+        <view><view class="plan-mark mark-backfill" aria-hidden="true"></view><text>待补记</text></view>
+        <view><view class="plan-mark mark-recorded" aria-hidden="true"></view><text>已记录</text></view>
+        <view><view class="plan-mark mark-unknown" aria-hidden="true"></view><text>记录待核实</text></view>
       </view>
     </view>
 
     <view class="plan-day-detail">
-      <view class="plan-day-heading"><text>{{selected}}</text><button wx:if="{{selected <= today}}" class="primary-button plan-short" bindtap="openFeedingRecord">{{selected === today ? '记喂食' : '补记喂食'}}</button></view>
+      <view class="plan-day-heading"><text>{{selected}}</text><button wx:if="{{selected <= today}}" class="primary-button plan-short" bindtap="openFeedingRecord">{{dayLogs.length ? '再记一笔' : selected === today ? '记喂食' : '补记喂食'}}</button></view>
       <view wx:if="{{dayScheduled}}" class="plan-estimate">
-        <view class="plan-estimate-value"><text>计划喂食</text><text>{{portion || (plan.mode === 'ratio' ? '待换算' : '食量未设')}}</text></view>
+        <view class="plan-estimate-value"><text>{{dayStatusLabel}}</text><text>{{portion ? '计划 ' + portion : basis ? '待换算' : '食量未设'}}</text></view>
         <text wx:if="{{basis}}" class="plan-estimate-basis">{{basis}}</text>
       </view>
       <view wx:if="{{historyError}}" class="plan-error" role="alert">{{historyError}}<button class="secondary-button plan-short" bindtap="load">重试</button></view>
+      <view wx:elif="{{dayStatus === 'unknown'}}" class="plan-empty">最近 100 条养护记录未覆盖完整日期。</view>
       <view wx:if="{{dayLogs.length}}" class="plan-logs">
         <text class="plan-field-label">实际记录</text>
         <view wx:for="{{dayLogs}}" wx:key="id" class="plan-log">
@@ -97,6 +96,6 @@
       </view>
       <view wx:if="{{!dayScheduled && !historyError && !dayLogs.length}}" class="plan-empty">{{selected > today ? '这天暂无喂食安排' : '近期历史中，这天暂无喂食记录'}}</view>
     </view>
-    <text class="plan-footnote">计划仅保存在此设备，从今天起显示，无通知。实际记录取自这只宠物最近 100 条养护记录。</text>
+    <text class="plan-footnote">计划仅保存在此设备。喂食状态依据这只宠物最近 100 条养护记录。</text>
   </block>
 </view>

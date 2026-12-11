@@ -84,14 +84,34 @@
         <text wx:if="{{weightSaving || careSaving}}" class="carousel-save-note">正在保存</text>
         <text class="carousel-counter">{{petIndex + 1}} / {{petCount}}</text>
       </view>
-      <button wx:if="{{dueReminder}}" class="due-reminder" bindtap="openReminders" disabled="{{loading || petSliding || weightSaving || careSaving}}">
-        <text class="due-label">养护到期</text><text class="due-title">{{dueReminder.title}}</text>
-        <text class="due-count" wx:if="{{dueReminder.count > 1}}">{{dueReminder.count === 100 ? '100+' : dueReminder.count}} 项</text>
-        <text aria-hidden="true">›</text>
-      </button>
     </view>
   </view>
   <button wx:else class="primary-button first-pet-button" data-path="/pages/pet-edit/index" bindtap="openAction">＋ 添加第一只宠物</button>
+
+  <view wx:if="{{pet && !loading}}" class="today-care">
+    <view class="today-care-heading">
+      <text class="section-title">今日照料</text>
+      <button wx:if="{{todayCareItems.length > 3}}" class="today-care-more" bindtap="toggleTodayCare" aria-expanded="{{todayCareExpanded}}">{{todayCareExpanded ? '收起' : '展开 ' + todayCareItems.length + ' 项'}}</button>
+    </view>
+    <view wx:if="{{todayCareItems.length}}" class="today-care-list">
+      <block wx:for="{{todayCareItems}}" wx:key="id">
+        <button wx:if="{{index < 3 || todayCareExpanded}}" class="today-care-row" data-id="{{item.id}}" bindtap="openTodayCare" disabled="{{petSliding || weightSaving || careSaving}}"
+          aria-label="{{item.petName + '，' + item.title + '，' + item.detail + '，' + item.action}}">
+          <view class="today-care-copy">
+            <text class="today-care-title">{{item.title}}</text>
+            <text class="today-care-meta">{{item.petName}} · {{item.detail}}</text>
+          </view>
+          <text class="today-care-action">{{item.action}} <text aria-hidden="true">›</text></text>
+        </button>
+      </block>
+    </view>
+    <view wx:if="{{todayCareLoading}}" class="today-care-message" role="status">正在读取照料事项</view>
+    <view wx:elif="{{todayCareError}}" class="today-care-message" role="status">
+      <text>部分照料事项暂未读取</text><button class="today-care-more" bindtap="loadTodayCare">重试</button>
+    </view>
+    <view wx:elif="{{todayCareLimited}}" class="today-care-message" role="status">部分照料事项超出近期读取范围</view>
+    <view wx:elif="{{!todayCareItems.length}}" class="today-care-message">暂无照料待办</view>
+  </view>
 
   <view wx:if="{{pet}}" class="section weight-section">
     <view class="section-head">

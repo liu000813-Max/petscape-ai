@@ -1,11 +1,13 @@
 const { formatDateTime } = require('./format');
 const { careAmountLabel, recentWeights, weightLabel } = require('./weight-records');
 const { quantityInGrams } = require('./quantity');
+const { CARE_HISTORY_LIMIT } = require('./care-records');
 
 const DAY = 86400000;
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
 const FIRST_DATE = '1900-01-01';
 const LAST_DATE = '2100-12-31';
+const FEEDING_STATUS = { planned: '计划喂食', pending: '待记录', backfill: '待补记', recorded: '已记录', unknown: '记录待核实' };
 
 function dayNumber(day) {
   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return NaN;
@@ -14,6 +16,7 @@ function dayNumber(day) {
 }
 
 function dateKey(day) { return new Date(day * DAY).toISOString().slice(0, 10); }
+function previousDate(date) { return dateKey(dayNumber(date) - 1); }
 
 function validatePlan(input) {
   const { start, interval, mode, amount } = input || {};
@@ -30,24 +33,43 @@ function storageKey(petId) {
   return 'petscape_feeding_plan_v1:' + namespace + ':' + encodeURIComponent(petId);
 }
 
-function readPlan(petId) {
+function readPlanHistory(petId) {
   const saved = wx.getStorageSync(storageKey(petId));
-  if (saved == null || saved === '') return null;
-  const { plan, error } = validatePlan(saved);
-  if (error) throw new Error(error);
-  return plan;
+  if (saved == null || saved === '') return [];
+  if (saved.version !== 2) {
+    const { plan, error } = validatePlan(saved);
+    if (error) throw new Error(error);
+    return [{ from: plan.start, plan }];
+  }
+  if (!Array.isArray(saved.changes)) throw new Error('Invalid feeding plan history');
+  let lastDate = '';
+  return saved.changes.map(change => {
+    const { from, plan: savedPlan } = change || {};
+    if (!Number.isFinite(dayNumber(from)) || from <= lastDate) throw new Error('Invalid feeding plan date');
+    lastDate = from;
+    if (savedPlan === null) return { from, plan: null };
+    const { plan, error } = validatePlan(savedPlan);
+    if (error) throw new Error(error);
+    return { from, plan };
+  });
 }
 
-function savePlan(petId, plan) {
-  const key = storageKey(petId);
-  if (plan) wx.setStorageSync(key, plan);
-  else wx.removeStorageSync(key);
+function savePlan(petId, plan, today = formatDateTime(Date.now()).slice(0, 10)) {
+  const changes = readPlanHistory(petId).filter(change => change.from < today);
+  changes.push({ from: today, plan });
+  wx.setStorageSync(storageKey(petId), { version: 2, changes });
+  return changes;
 }
 
-function isScheduled(plan, date, today) {
-  if (!plan || date < today) return false;
-  const elapsed = dayNumber(date) - dayNumber(plan.start);
-  return elapsed >= 0 && elapsed % Number(plan.interval) === 0;
+function planOnDate(changes, date) {
+  for (let index = changes.length - 1; index >= 0; index--) {
+    const { from, plan } = changes[index];
+    if (from > date) continue;
+    if (!plan) return null;
+    const elapsed = dayNumber(date) - dayNumber(plan.start);
+    return elapsed >= 0 && elapsed % Number(plan.interval) === 0 ? plan : null;
+  }
+  return null;
 }
 
 function feedingHistory(logs, petId) {
@@ -63,7 +85,22 @@ function feedingHistory(logs, petId) {
   return days;
 }
 
-function calendarMonth(month, today, selected, plan, history) {
+function feedingCoverage(logs, petId) {
+  if (logs.length < CARE_HISTORY_LIMIT) return '';
+  const dates = logs.filter(log => log.petId === petId).map(log => formatDateTime(log.recordedAt).slice(0, 10)).sort();
+  // The final date can be truncated in the middle of a day's records.
+  return dates[0] ? dateKey(dayNumber(dates[0]) + 1) : null;
+}
+
+function feedingStatus(date, today, planned, history, coveredFrom = '') {
+  if (history.has(date)) return 'recorded';
+  if (!planned) return '';
+  if (date > today) return 'planned';
+  if (coveredFrom === null || date < coveredFrom) return 'unknown';
+  return date < today ? 'backfill' : 'pending';
+}
+
+function calendarMonth(month, today, selected, changes, history, coveredFrom) {
   const start = dayNumber(month + '-01');
   const first = new Date(start * DAY);
   const leading = (first.getUTCDay() + 6) % 7;
@@ -72,10 +109,10 @@ function calendarMonth(month, today, selected, plan, history) {
     const day = start - leading + index;
     const date = dateKey(day);
     if (day < start || day >= end) return { date, blank: true };
-    const recorded = history.has(date);
-    const scheduled = isScheduled(plan, date, today);
-    return { date, day: Number(date.slice(-2)), today: date === today, selected: date === selected, recorded, scheduled,
-      label: date + (date === today ? ' 今天' : '') + (scheduled ? ' 计划喂食' : '') + (recorded ? ' 已记录喂食' : '') };
+    const scheduled = Boolean(planOnDate(changes, date));
+    const status = feedingStatus(date, today, scheduled, history, coveredFrom);
+    return { date, day: Number(date.slice(-2)), today: date === today, selected: date === selected, status,
+      label: date + (date === today ? ' 今天' : '') + (status ? ' ' + FEEDING_STATUS[status] : '') };
   });
 }
 
@@ -98,5 +135,5 @@ function latestWeight(logs, petId) {
   return weights[weights.length - 1] || null;
 }
 
-module.exports = { WEEKDAYS, FIRST_DATE, LAST_DATE, dayNumber, changeMonth, calendarMonth, validatePlan, readPlan, savePlan,
-  isScheduled, feedingHistory, planPortion, latestWeight };
+module.exports = { WEEKDAYS, FIRST_DATE, LAST_DATE, FEEDING_STATUS, dayNumber, previousDate, changeMonth, calendarMonth,
+  validatePlan, readPlanHistory, savePlan, planOnDate, feedingHistory, feedingCoverage, feedingStatus, planPortion, latestWeight };

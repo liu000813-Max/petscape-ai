@@ -1088,21 +1088,53 @@ test('feeding plan calendar separates scheduled days and timed feeding records a
     { id: 'weight', petId: 'pet-a', kind: '体重', value: '25g', recordedAt },
   ], 'pet-a');
   assert.deepEqual(history.get(today).map(log => [log.id, log.time, log.amount]), [['own', '10:15', '4.5 g']]);
-  const february = calendarMonth('2024-02', today, today, plan, history);
+  const changes = [{ from: today, plan }];
+  const february = calendarMonth('2024-02', today, today, changes, history);
   assert.equal(february.length % 7, 0);
   const leapDay = february.find(day => day.date === today);
-  assert.ok(leapDay.today && leapDay.selected && leapDay.scheduled && leapDay.recorded);
+  assert.ok(leapDay.today && leapDay.selected);
+  assert.equal(leapDay.status, 'recorded');
   assert.equal(changeMonth('2024-12', 1), '2025-01');
-  const march = calendarMonth(changeMonth('2024-02', 1), today, '2024-03-01', plan, history);
-  assert.ok(march.find(day => day.date === '2024-03-02').scheduled);
-  assert.equal(march.find(day => day.date === '2024-03-01').scheduled, false);
+  const march = calendarMonth(changeMonth('2024-02', 1), today, '2024-03-01', changes, history);
+  assert.equal(march.find(day => day.date === '2024-03-02').status, 'planned');
+  assert.equal(march.find(day => day.date === '2024-03-01').status, '');
   assert.equal(planPortion(plan, { grams: 25, displayValue: '25', time: today }).portion, '4.5 g');
   assert.equal(planPortion(plan, { grams: 26.2, displayValue: '26.2', time: today }).portion, '4.7 g');
   assert.equal(planPortion(plan, null).portion, '');
 });
 
+test('past plans survive changes and stops and only covered dates become backfill tasks', () => {
+  const { calendarMonth, planOnDate, feedingCoverage, feedingHistory, readPlanHistory, savePlan } = require(path.join(root, 'utils/feeding-plan.js'));
+  const oldPlan = { start: '2024-02-27', interval: '2', mode: 'grams', amount: '5' };
+  const newPlan = { start: '2024-02-27', interval: '1', mode: 'ratio', amount: '18' };
+  wx.setStorageSync('petscape_feeding_plan_v1:demo:pet-b', oldPlan);
+  assert.deepEqual(readPlanHistory('pet-b'), [{ from: oldPlan.start, plan: oldPlan }]);
+  savePlan('pet-b', newPlan, '2024-03-01');
+  savePlan('pet-b', null, '2024-03-02');
+  const revisions = readPlanHistory('pet-b');
+  assert.deepEqual(planOnDate(revisions, '2024-02-29'), oldPlan);
+  assert.deepEqual(planOnDate(revisions, '2024-03-01'), newPlan);
+  assert.equal(planOnDate(revisions, '2024-03-02'), null);
+  assert.equal(planOnDate(revisions, '2024-02-28'), null);
+  assert.equal(planOnDate(revisions, '2024-03-03'), null);
+
+  const today = '2024-03-02';
+  const date = '2024-02-29';
+  const mockLogs = Array.from({ length: 100 }, () => ({ petId: 'pet-b', kind: '换水', recordedAt: new Date('2024-03-01T10:00:00').toISOString() }));
+  const day = (logs, coveredFrom) => calendarMonth('2024-02', today, date, revisions, feedingHistory(logs, 'pet-b'), coveredFrom)
+    .find(entry => entry.date === date);
+  assert.equal(day([], feedingCoverage([], 'pet-b')).status, 'backfill');
+  assert.equal(day([], null).status, 'unknown');
+  assert.equal(day(mockLogs, feedingCoverage(mockLogs, 'pet-b')).status, 'unknown');
+  const feeding = { id: 'fed', petId: 'pet-b', kind: '喂食', value: '5g', recordedAt: new Date(date + 'T18:00:00').toISOString() };
+  assert.equal(day([feeding], '2024-03-01').status, 'recorded');
+  assert.equal(day([{ ...feeding, petId: 'pet-a' }], '').status, 'backfill');
+  assert.equal(feedingCoverage(mockLogs, 'pet-b'), '2024-03-02', 'the last available day may only be partly covered');
+});
+
 test('feeding plan is scoped to the selected pet and returns to the original day after a real-entry save', async () => {
-  const { savePlan, readPlan } = require(path.join(root, 'utils/feeding-plan.js'));
+  const { savePlan, readPlanHistory } = require(path.join(root, 'utils/feeding-plan.js'));
+  const readPlan = (id) => readPlanHistory(id).at(-1)?.plan || null;
   const home = page('home');
   home.setData({ pet: carePets[1], loading: false });
   home.openFeedingPlan();
@@ -1153,7 +1185,7 @@ test('feeding plan is scoped to the selected pet and returns to the original day
   await overview.onShow();
   assert.equal(overview.data.selected, date);
   assert.equal(overview.data.dayLogs[0].note, '实际份数');
-  assert.ok(overview.data.days.find(day => day.date === date).recorded);
+  assert.equal(overview.data.days.find(day => day.date === date).status, 'recorded');
 
   const missing = page('care-log', careApi);
   missing.onLoad({ petId: 'missing-pet', kind: 'feeding', date });
@@ -1292,24 +1324,98 @@ test('detail weight and feeding shortcuts preselect the requested pet and numeri
   }
 });
 
-test('home due-reminder strip belongs to the selected pet and ignores a late previous read', async () => {
-  const previous = deferred();
-  const past = new Date(Date.now() - 60000).toISOString();
-  const future = new Date(Date.now() + 60000).toISOString();
-  const home = page('home', { ...careApi, listCareReminders: ({ petId }) => petId === 'pet-a' ? previous.promise : Promise.resolve({ reminders: [
-    { id: 'other', petId: 'pet-a', title: '旧宠物提醒', dueAt: past },
-    { id: 'future', petId, title: '尚未到期', dueAt: future },
-    { id: 'done', petId, title: '已经完成', dueAt: past, completedAt: past },
-    { id: 'now', petId, title: '换清水', dueAt: past },
-  ] }) });
+test('home gathers care across three pets and opens the matching reminder or dated feeding form', async () => {
+  const { formatDateTime } = require(path.join(root, 'utils/format.js'));
+  const { previousDate, savePlan } = require(path.join(root, 'utils/feeding-plan.js'));
+  const today = formatDateTime(Date.now()).slice(0, 10);
+  const yesterday = previousDate(today);
+  const pets = [...carePets, { id: 'pet-c', name: '豆豆' }];
+  savePlan('pet-b', { start: today, interval: '6', mode: 'none', amount: '' }, today);
+  savePlan('pet-c', { start: yesterday, interval: '6', mode: 'none', amount: '' }, yesterday);
+  const stamp = new Date(yesterday + 'T08:30:00').toISOString();
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const reminders = [
+    { id: 'own', petId: 'pet-a', title: '换清水', dueAt: stamp },
+    { id: 'done', petId: 'pet-b', title: '已经完成', dueAt: stamp, completedAt: stamp },
+    { id: 'future', petId: 'pet-a', title: '明天处理', dueAt: tomorrow },
+    { id: 'foreign', petId: 'other', title: '另一账号', dueAt: stamp },
+  ];
+  const logs = [];
+  const listPets = async () => ({ pets });
+  const listCareLogs = async ({ petId }) => ({ logs: logs.filter(log => log.petId === petId) });
+  const reminderQueries = [];
+  const listCareReminders = async query => {
+    reminderQueries.push(query);
+    return { reminders: reminders.filter(item => !query.petId || item.petId === query.petId) };
+  };
+  const home = page('home', { listPets, listCareLogs, listCareReminders });
+  await home.loadSummary();
+  assert.equal(home.data.selectedPetId, 'pet-a');
+  assert.deepEqual(reminderQueries, [{ limit: 100 }]);
+  assert.deepEqual(home.data.todayCareItems.map(item => [item.petName, item.action]), [
+    ['团子', '记喂食'], ['豆豆', '补记喂食'], ['米粒', '看提醒'],
+  ]);
+
+  const open = id => home.openTodayCare({ currentTarget: { dataset: { id } } });
+  open('reminder:own');
+  assert.deepEqual(navigation, ['navigateTo', '/pages/care-log/index?petId=pet-a&section=reminders&reminderId=own']);
+  const reminderPage = page('care-log', { listPets, listCareLogs, listCareReminders });
+  const applyData = reminderPage.setData;
+  reminderPage.setData = function (data, callback) { applyData.call(this, data); callback?.(); };
+  let target;
+  wx.pageScrollTo = ({ selector }) => { target = selector; };
+  reminderPage.onLoad({ petId: 'pet-a', section: 'reminders', reminderId: 'own' });
+  await reminderPage.onShow();
+  assert.equal(target, '#care-target-reminder');
+
+  home.openingPetPage = false;
+  open('feeding:pet-c:' + yesterday);
+  assert.deepEqual(navigation, ['navigateTo', '/pages/care-log/index?petId=pet-c&kind=feeding&date=' + yesterday]);
+  const care = page('care-log', { listPets, listCareLogs, listCareReminders,
+    createCareLog: async entry => { logs.push({ id: 'backfill', ...entry }); } });
+  care.onLoad({ petId: 'pet-c', kind: 'feeding', date: yesterday });
+  await care.onShow();
+  assert.equal(care.data.selectedPetId, 'pet-c');
+  assert.equal(care.data.recordDate, yesterday);
+  assert.equal(care.data.recordTime, '');
+  care.onQuantityInput({ detail: { value: '5.2' } });
+  care.onRecordTime({ detail: { value: '14:10' } });
+  await care.submit();
+  const [saved] = logs;
+  assert.deepEqual([saved.petId, saved.kind, saved.value, saved.recordedAt],
+    ['pet-c', '喂食', '5.2g', new Date(yesterday + 'T14:10:00').toISOString()]);
+  await home.onShow();
+  assert.deepEqual(home.data.todayCareItems.map(item => item.petId), ['pet-b', 'pet-a']);
+
+  await home.selectPet({ currentTarget: { dataset: { id: 'pet-b' } } });
+  assert.deepEqual(home.data.todayCareItems.map(item => item.petId), ['pet-b', 'pet-a']);
+  assert.equal(reminderQueries.filter(query => !query.petId).length, 2);
+});
+
+test('home care reloads ignore stale tasks and a failed feed read keeps verified reminders', async () => {
+  const { formatDateTime } = require(path.join(root, 'utils/format.js'));
+  const { savePlan } = require(path.join(root, 'utils/feeding-plan.js'));
+  const today = formatDateTime(Date.now()).slice(0, 10);
+  const pending = deferred();
+  const stamp = new Date().toISOString();
+  let reads = 0;
+  savePlan('pet-b', { start: today, interval: '1', mode: 'none', amount: '' }, today);
+  const home = page('home', { ...careApi,
+    listCareLogs: async ({ petId }) => {
+      if (petId === 'pet-b') throw Error('unavailable');
+      return { logs: [] };
+    },
+    listCareReminders: async () => ++reads === 1 ? pending.promise
+      : { reminders: [{ id: 'verified', petId: 'pet-b', title: '换水', dueAt: stamp }] },
+  });
   const first = home.loadSummary();
   await Promise.resolve();
-  await home.selectPet({ currentTarget: { dataset: { id: 'pet-b' } } });
-  previous.resolve({ reminders: [{ id: 'previous', petId: 'pet-a', title: '米粒换水', dueAt: past }] });
+  await home.loadSummary();
+  assert.equal(home.data.todayCareError, true);
+  assert.equal(home.data.todayCareLoading, false);
+  pending.resolve({ reminders: [{ id: 'stale', petId: 'pet-a', title: '旧提醒', dueAt: stamp }] });
   await first;
-  assert.deepEqual(home.data.dueReminder, { title: '换清水', count: 1 });
-  home.openReminders();
-  assert.deepEqual(navigation, ['navigateTo', '/pages/care-log/index?petId=pet-b&section=reminders']);
+  assert.deepEqual(home.data.todayCareItems.map(item => item.id), ['reminder:verified']);
 });
 
 test('reminder creation keeps the pet and draft fixed while pending and blocks other mutations', async () => {

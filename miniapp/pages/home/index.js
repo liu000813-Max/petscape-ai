@@ -8,6 +8,7 @@ const { recentWeights, weightChange, careAmountLabel, timePositions, chartDates 
 const { convertQuantity } = require('../../utils/quantity');
 const { careFields, careRecordedAt, careSaveStatus, CARE_HISTORY_LIMIT } = require('../../utils/care-records');
 const { slideDistance, animatePetTrack } = require('../../utils/pet-slide');
+const { previousDate, readPlanHistory, planOnDate, feedingHistory, feedingCoverage, feedingStatus } = require('../../utils/feeding-plan');
 
 function chartSummary(records) {
   const latest = records[records.length - 1] || null;
@@ -98,7 +99,11 @@ Page({
     careNotice: '',
     careLatest: null,
     recordNotice: '',
-    dueReminder: null,
+    todayCareItems: [],
+    todayCareLoading: false,
+    todayCareError: false,
+    todayCareLimited: false,
+    todayCareExpanded: false,
     quickActions: [
       { title: '完善宠物档案', note: '记录物种与生活习性', path: '/pages/pet/index', tone: 'dark' },
       { title: '查看养护知识', note: '按物种快速查找', path: '/pages/knowledge/index', tone: 'light' },
@@ -140,15 +145,22 @@ Page({
     clearTimeout(this.brandLaunchTimer);
     this.cancelPetSlide();
   },
-  onUnload() { clearTimeout(this.brandLaunchTimer); clearTimeout(this.petSlideTimer); },
+  onUnload() {
+    clearTimeout(this.brandLaunchTimer);
+    clearTimeout(this.petSlideTimer);
+    this.summarySequence = (this.summarySequence || 0) + 1;
+    this.weightSequence = (this.weightSequence || 0) + 1;
+    this.todayCareSequence = (this.todayCareSequence || 0) + 1;
+  },
 
   async loadSummary() {
     if (this.isWriting() || this.data.activeModal) return;
     const sequence = (this.summarySequence || 0) + 1; this.summarySequence = sequence;
     this.weightSequence = (this.weightSequence || 0) + 1;
-    this.reminderSequence = (this.reminderSequence || 0) + 1;
+    this.todayCareSequence = (this.todayCareSequence || 0) + 1;
     this.cancelPetSlide();
-    this.setData({ loading: true, loadError: '', loadErrorTitle: '', loadErrorDetail: '', dueReminder: null });
+    this.setData({ loading: true, loadError: '', loadErrorTitle: '', loadErrorDetail: '',
+      todayCareItems: [], todayCareLoading: false, todayCareError: false, todayCareLimited: false });
     try {
       const result = await listPets();
       if (sequence !== this.summarySequence) return;
@@ -162,7 +174,7 @@ Page({
         ...(!sameVisiblePet ? { ...EMPTY_DAILY_RECORDS, weightLoading: false, weightError: '', weightDiagnostic: '' } : {}),
         ...(switched ? { weightInput: '', weightUnit: 'g', weightNotice: '', recordNotice: '' } : {}),
       });
-      if (pet) await Promise.all([this.loadWeights({ keepVisible: sameVisiblePet }), this.loadDueReminder(pet.id)]);
+      if (pet) await Promise.all([this.loadWeights({ keepVisible: sameVisiblePet }), this.loadTodayCare()]);
     } catch (error) {
       if (sequence !== this.summarySequence) return;
       this.setData({
@@ -182,26 +194,105 @@ Page({
       weightInput: this.data.weightInput, weightUnit: this.data.weightUnit,
       weightNotice: this.data.weightNotice,
     });
-    this.setData({ pet, selectedPetId: pet.id, recordNotice: '', dueReminder: null, petSlideTransform: '', petSliding: false,
+    this.setData({ pet, selectedPetId: pet.id, recordNotice: '', petSlideTransform: '', petSliding: false,
       petIndex: this.data.pets.findIndex((item) => item.id === pet.id), ...(this.weightDrafts.get(pet.id) || {
       weightInput: '', weightUnit: 'g', weightNotice: '',
     }) });
-    await Promise.all([this.loadWeights(), this.loadDueReminder(pet.id)]);
+    await this.loadWeights();
   },
 
-  async loadDueReminder(petId) {
-    const sequence = (this.reminderSequence || 0) + 1;
-    this.reminderSequence = sequence;
-    try {
-      const { reminders } = await listCareReminders({ petId, limit: 100 });
-      if (sequence !== this.reminderSequence || petId !== this.data.selectedPetId) return;
-      const now = Date.now();
-      const due = reminders.filter(item => item.petId === petId && !item.completedAt && Date.parse(item.dueAt) <= now)
-        .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
-      this.setData({ dueReminder: due.length ? { title: due[0].title, count: due.length } : null });
-    } catch (_) {
-      // Daily records remain usable when the reminder request fails.
+  async loadTodayCare() {
+    if (this.data.loading || !this.data.pets.length) return;
+    const sequence = (this.todayCareSequence || 0) + 1;
+    this.todayCareSequence = sequence;
+    const pets = this.data.pets;
+    const today = formatDateTime(Date.now()).slice(0, 10);
+    const items = [];
+    let remaining = 2;
+    let error = false;
+    let limited = false;
+    this.setData({ todayCareItems: [], todayCareLoading: true, todayCareError: false, todayCareLimited: false });
+    const finish = (result) => {
+      if (sequence !== this.todayCareSequence) return;
+      remaining--;
+      error = error || Boolean(result.error);
+      limited = limited || Boolean(result.limited);
+      items.push(...result.items);
+      const priority = (item) => item.time.startsWith(today) ? 0 : 1;
+      const sortedItems = [...items].sort((a, b) => priority(a) - priority(b) || a.time.localeCompare(b.time) || a.id.localeCompare(b.id));
+      this.setData({ todayCareItems: sortedItems,
+        todayCareLoading: remaining > 0, todayCareError: error, todayCareLimited: limited });
+    };
+    await Promise.all([
+      this.readTodayReminders(pets, today),
+      this.readTodayFeeding(pets, today),
+    ].map(load => load.then(finish, () => finish({ items: [], error: true }))));
+  },
+
+  async readTodayReminders(pets, today) {
+    const { reminders } = await listCareReminders({ limit: 100 });
+    const names = new Map(pets.map(pet => [pet.id, pet.name]));
+    const items = reminders.flatMap(reminder => {
+      if (reminder.completedAt || !names.has(reminder.petId)) return [];
+      const time = formatDateTime(reminder.dueAt);
+      const date = time.slice(0, 10);
+      if (!time || date > today) return [];
+      return [{ id: 'reminder:' + reminder.id, petId: reminder.petId, petName: names.get(reminder.petId),
+        reminderId: reminder.id, title: reminder.title, detail: date === today ? time.slice(11) : date.slice(5) + ' 已到期',
+        action: '看提醒', time }];
+    });
+    return { items, limited: items.length >= 100 };
+  },
+
+  async readTodayFeeding(pets, today) {
+    const dates = [previousDate(today), today];
+    const items = [];
+    let limited = false;
+    let error = false;
+    // Keep requests within the miniapp's socket budget even for large families.
+    for (let index = 0; index < pets.length; index += 4) {
+      await Promise.all(pets.slice(index, index + 4).map(async pet => {
+        try {
+          const changes = readPlanHistory(pet.id);
+          const plannedDays = dates.filter(date => planOnDate(changes, date));
+          if (!plannedDays.length) return;
+          const { logs } = await listCareLogs({ petId: pet.id, limit: CARE_HISTORY_LIMIT });
+          if (!Array.isArray(logs)) throw new Error('Invalid care history');
+          const history = feedingHistory(logs, pet.id);
+          const coveredFrom = feedingCoverage(logs, pet.id);
+          for (const date of plannedDays) {
+            const status = feedingStatus(date, today, true, history, coveredFrom);
+            if (status === 'recorded') continue;
+            if (status === 'unknown') {
+              limited = true;
+              continue;
+            }
+            const past = date < today;
+            items.push({ id: 'feeding:' + pet.id + ':' + date, petId: pet.id, petName: pet.name,
+              date, title: past ? '喂食待补记' : '计划喂食', detail: past ? '昨天' : '今天',
+              action: past ? '补记喂食' : '记喂食', time: date });
+          }
+        } catch (_) { error = true; }
+      }));
     }
+    return { items, error, limited };
+  },
+
+  toggleTodayCare() {
+    this.setData({ todayCareExpanded: !this.data.todayCareExpanded });
+  },
+
+  openTodayCare(event) {
+    if (this.data.loading || this.isWriting() || this.data.activeModal || this.data.petSliding) return;
+    const item = this.data.todayCareItems.find(entry => entry.id === event.currentTarget.dataset.id);
+    if (!item || !this.data.pets.some(pet => pet.id === item.petId)) return;
+    if (item.date && this.pendingCareSaves?.has(item.petId + ':喂食')) {
+      wx.showToast({ title: '请先核对这只宠物的喂食记录', icon: 'none' });
+      return;
+    }
+    const pet = `/pages/care-log/index?petId=${encodeURIComponent(item.petId)}`;
+    this.openPetPage(item.reminderId ? pet + '&section=reminders&reminderId=' + encodeURIComponent(item.reminderId)
+      : pet + '&kind=feeding&date=' + item.date);
   },
 
   onPetSwipe(event) {
@@ -437,6 +528,7 @@ Page({
     }
     this.dismissModal();
     wx.showToast({ title: `${kind}已保存`, icon: 'success' });
+    if (kind === '喂食') this.loadTodayCare();
   },
 
   checkHomeSave() { return this.reconcileHomeRecord(false); },
@@ -499,12 +591,6 @@ Page({
     if (this.data.loading || this.isWriting() || this.data.activeModal || this.data.petSliding) return;
     const petId = this.data.pet?.id;
     if (petId) this.openPetPage(`/pages/care-log/index?petId=${encodeURIComponent(petId)}`);
-  },
-
-  openReminders() {
-    if (this.data.loading || this.isWriting() || this.data.activeModal || this.data.petSliding) return;
-    const petId = this.data.pet?.id;
-    if (petId && this.data.dueReminder) this.openPetPage(`/pages/care-log/index?petId=${encodeURIComponent(petId)}&section=reminders`);
   },
 
   openFeedingPlan() {

@@ -21,7 +21,7 @@ function emptyDraft() {
 Page({
   data: { pets: [], petIndex: 0, selectedPetId: '', kinds: ['喂食', '换水', '清洁', '体重', '生病', '观察'],
     ...recordDraft(), logs: [], today: '', nowTime: '', composerOpen: false, editingId: '', editingKind: '', preservedValue: null, quantityError: '',
-    saveCheck: '', checkingSave: false,
+    saveCheck: '', checkingSave: false, focusedReminderId: '',
     loading: true, submitting: false, deletingId: '', reminders: [], reminderTitle: '', reminderDate: '', reminderTime: '09:00', reminding: false, completingId: '', error: '' },
 
   onLoad(options) {
@@ -31,6 +31,7 @@ Page({
     this.setData({ selectedPetId: petId });
     this.quickKind = petId && Object.prototype.hasOwnProperty.call(QUICK_KINDS, options.quick) ? QUICK_KINDS[options.quick] : '';
     this.openReminderSection = Boolean(petId && !this.quickKind && options.section === 'reminders');
+    if (this.openReminderSection) this.requestedReminderId = routePetId(options.reminderId);
     const today = formatDateTime(Date.now()).slice(0, 10);
     if (petId && options.kind === 'feeding' && Number.isFinite(dayNumber(options.date)) && options.date <= today) {
       this.plannedRecordDate = options.date;
@@ -82,10 +83,11 @@ Page({
       if (sequence !== this.loadSequence) return;
       const logs = (logsResult.logs || []).map(item => ({ ...item, displayValue: careAmountLabel(item), displayTime: formatDateTime(item.recordedAt) }));
       const reminders = (remindersResult.reminders || []).map(item => ({ ...item, displayTime: formatDateTime(item.dueAt), overdue: !item.completedAt && new Date(item.dueAt).getTime() <= Date.now() }));
-      this.setData({ pets, petIndex, logs, reminders, loading: false }, () => {
+      const focusedReminderId = reminders.find(item => item.id === this.requestedReminderId && item.petId === pets[petIndex]?.id)?.id || '';
+      this.setData({ pets, petIndex, logs, reminders, focusedReminderId, loading: false }, () => {
         if (sequence !== this.loadSequence || !this.openReminderSection || this.data.composerOpen) return;
         this.openReminderSection = false;
-        wx.pageScrollTo?.({ selector: '#care-reminders', duration: 0 });
+        wx.pageScrollTo?.({ selector: focusedReminderId ? '#care-target-reminder' : '#care-reminders', duration: 0 });
       });
       if (this.plannedRecordDate) {
         const today = formatDateTime(Date.now()).slice(0, 10);

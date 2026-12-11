@@ -1,18 +1,20 @@
 const { getPet, listCareLogs } = require('../../utils/request');
 const { formatDateTime } = require('../../utils/format');
 const { routePetId } = require('../../utils/pet-route');
-const { WEEKDAYS, FIRST_DATE, LAST_DATE, changeMonth, calendarMonth, validatePlan, readPlan, savePlan,
-  isScheduled, feedingHistory, planPortion, latestWeight } = require('../../utils/feeding-plan');
+const { CARE_HISTORY_LIMIT } = require('../../utils/care-records');
+const { WEEKDAYS, FIRST_DATE, LAST_DATE, FEEDING_STATUS, changeMonth, calendarMonth, validatePlan, readPlanHistory, savePlan,
+  planOnDate, feedingHistory, feedingCoverage, feedingStatus, planPortion, latestWeight } = require('../../utils/feeding-plan');
 
 Page({
   data: { weekdays: WEEKDAYS, firstDate: FIRST_DATE, lastDate: LAST_DATE, pet: null, today: '', selected: '', month: '', monthLabel: '', days: [],
-    plan: null, planError: '', historyError: '', dayLogs: [], dayScheduled: false, loading: true,
+    plan: null, planError: '', historyError: '', dayLogs: [], dayScheduled: false, dayStatus: '', dayStatusLabel: '', loading: true,
     petError: '', editing: false, form: null, formError: '', portion: '', basis: '', draftPortion: '', draftBasis: '',
     canMoveBack: false, canMoveForward: false },
 
   onLoad(options) {
     this.petId = routePetId(options?.petId);
     this.history = new Map();
+    this.planHistory = [];
   },
 
   onShow() {
@@ -41,29 +43,42 @@ Page({
       return;
     }
     if (sequence !== this.sequence) return;
-    let plan = null;
+    let changes = [];
     let planError = '';
-    try { plan = readPlan(this.petId); }
+    try { changes = readPlanHistory(this.petId); }
     catch (_) { planError = '设备上的喂食计划读取失败'; }
     let logs = [];
     let historyError = '';
-    try { ({ logs } = await listCareLogs({ petId: this.petId, limit: 100 })); }
+    try {
+      const result = await listCareLogs({ petId: this.petId, limit: CARE_HISTORY_LIMIT });
+      if (!Array.isArray(result.logs)) throw new Error('Invalid care history');
+      logs = result.logs;
+    }
     catch (_) { historyError = '近期喂食记录读取失败'; }
     if (sequence !== this.sequence) return;
-    this.history = feedingHistory(logs || [], this.petId);
-    this.weight = latestWeight(logs || [], this.petId);
-    this.setData({ pet: { name: pet.name }, plan, planError, historyError, loading: false, ...planPortion(plan, this.weight, historyError) });
+    this.planHistory = changes;
+    this.history = feedingHistory(logs, this.petId);
+    this.coveredFrom = historyError ? null : feedingCoverage(logs, this.petId);
+    this.weight = latestWeight(logs, this.petId);
+    const plan = changes[changes.length - 1]?.plan || null;
+    this.setData({ pet: { name: pet.name }, plan, planError, historyError, loading: false });
     this.renderCalendar();
     if (this.data.editing) this.updateDraft(this.data.form);
   },
 
   renderCalendar() {
-    const { month, today, selected, plan } = this.data;
+    const { month, today, selected, historyError } = this.data;
     const [year, number] = month.split('-');
+    const dayPlan = planOnDate(this.planHistory, selected);
+    const dayStatus = feedingStatus(selected, today, Boolean(dayPlan), this.history, this.coveredFrom);
+    const amount = selected < today && dayPlan?.mode === 'ratio'
+      ? { portion: dayPlan.amount + '% 体重', basis: '' }
+      : planPortion(dayPlan, this.weight, historyError);
     this.setData({ monthLabel: `${year} 年 ${Number(number)} 月`,
       canMoveBack: month > FIRST_DATE.slice(0, 7), canMoveForward: month < LAST_DATE.slice(0, 7),
-      days: calendarMonth(month, today, selected, plan, this.history),
-      dayLogs: this.history.get(selected) || [], dayScheduled: isScheduled(plan, selected, today) });
+      days: calendarMonth(month, today, selected, this.planHistory, this.history, this.coveredFrom),
+      dayLogs: this.history.get(selected) || [], dayScheduled: Boolean(dayPlan), dayStatus,
+      dayStatusLabel: FEEDING_STATUS[dayStatus] || '', ...amount });
   },
 
   moveMonth(event) {
@@ -128,7 +143,7 @@ Page({
   stopPlan() {
     if (this.data.editing && this.data.plan && !this.data.loading && !this.data.planError) {
       const session = this.settingsSession;
-      wx.showModal({ title: '停止喂食计划', content: '已经保存的喂食记录仍可查看。',
+      wx.showModal({ title: '停止喂食计划', content: '从今天起停止安排，之前的计划和喂食记录仍可查看。',
         confirmText: '停止计划', success: result => {
           if (result.confirm && session === this.settingsSession && !this.data.loading && !this.data.planError) this.persist(null);
         },
@@ -137,9 +152,10 @@ Page({
   },
 
   persist(plan) {
-    try { savePlan(this.petId, plan); }
+    const today = formatDateTime(Date.now()).slice(0, 10);
+    try { this.planHistory = savePlan(this.petId, plan, today); }
     catch (_) { this.setData({ formError: '保存到此设备失败，请重试' }); return; }
-    this.setData({ plan, ...planPortion(plan, this.weight, this.data.historyError) });
+    this.setData({ plan, today });
     this.closeSettings();
     this.renderCalendar();
     wx.showToast({ title: plan ? '计划已保存' : '计划已停止', icon: 'none' });
